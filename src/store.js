@@ -86,8 +86,21 @@ export async function saveNow() {
   const P = S.project; if (!P) return;
   P.updated = Date.now();
   try { P.thumb = thumbProvider?.() || P.thumb; } catch {}
-  try { await db.put('projects', JSON.parse(JSON.stringify(P))); emit('saved'); } catch (e) { console.warn('저장 실패', e); }
+  // 다른 기기에서 원본 파일을 다시 연결할 수 있도록 쓰는 미디어 정보를 함께 기록
+  const info = { ...(P.mediaInfo || {}) };
+  for (const c of P.clips) {
+    const m = c.mediaId && S.media.get(c.mediaId);
+    if (m) info[m.id] = { name: m.name, type: m.type, duration: m.duration, size: m.blob?.size || 0, kind: m.kind || null };
+  }
+  const used = new Set(P.clips.map(c => c.mediaId).filter(Boolean));
+  for (const k of Object.keys(info)) if (!used.has(k)) delete info[k];
+  P.mediaInfo = info;
+  const copy = JSON.parse(JSON.stringify(P));
+  try { await db.put('projects', copy); emit('saved'); } catch (e) { console.warn('저장 실패', e); }
+  saveHook?.(copy);
 }
+let saveHook = null;
+export const setSaveHook = f => (saveHook = f);
 
 // ---------- 모델 ----------
 export const RATIOS = {

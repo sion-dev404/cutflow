@@ -116,7 +116,7 @@ async function waveform(blob) {
 
 export async function addBlob(blob, name, type, hint = {}) {
   const P = S.project;
-  const m = { id: uid(), projectId: P.id, name: name || '미디어', type, blob, url: URL.createObjectURL(blob), duration: 0, w: 0, h: 0, thumbs: null, poster: null, wave: null, added: Date.now(), kind: hint.kind || null };
+  const m = { id: hint.id || uid(), projectId: P.id, name: name || '미디어', type, blob, url: URL.createObjectURL(blob), duration: 0, w: 0, h: 0, thumbs: null, poster: null, wave: null, added: Date.now(), kind: hint.kind || null };
   try {
     if (type === 'video') Object.assign(m, await probeVideo(m.url, hint.duration));
     else if (type === 'audio') Object.assign(m, await probeAudio(m.url, hint.duration));

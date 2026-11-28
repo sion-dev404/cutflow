@@ -131,6 +131,21 @@ function tabMedia() {
   const inp = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*', style: { display: 'none' }, onchange: async e => { const ms = await importFiles(e.target.files); e.target.value = ''; if (ms.length === 1) addMediaClip(ms[0]); } });
   panel.append(inp, h('button', { class: 'btn primary big', onclick: () => inp.click() }, '＋ 미디어 가져오기'),
     h('p', { class: 'muted small' }, '영상·사진·음악 파일을 고르거나 화면에 끌어다 놓으세요. 파일은 이 기기 안에만 저장돼요.'));
+  const missing = missingMedia().filter(([, i]) => i.kind !== 'sfx' && i.kind !== 'bgm');
+  if (missing.length) {
+    const box = h('div', { class: 'missing-box' }, h('b', {}, `⚠️ 원본 파일 ${missing.length}개가 이 기기에 없어요`),
+      h('p', { class: 'muted small' }, '다른 기기에서 만든 프로젝트예요. 같은 파일을 골라 주면 다시 연결돼요.'));
+    for (const [id, info] of missing) {
+      const pick = h('input', { type: 'file', accept: info.type + '/*', style: { display: 'none' }, onchange: async e => {
+        const f = e.target.files[0]; if (!f) return;
+        const m = await addBlob(f, info.name, info.type, { id });
+        if (m) { toast(`"${info.name}" 다시 연결했어요`); commit(); }
+      } });
+      box.append(h('div', { class: 'missing-row' }, pick, h('span', {}, (info.type === 'video' ? '🎬 ' : info.type === 'audio' ? '🎵 ' : '🖼️ ') + info.name),
+        h('button', { class: 'btn sm', onclick: () => pick.click() }, '파일 연결')));
+    }
+    panel.append(box);
+  }
   const items = [...S.media.values()].filter(m => m.kind !== 'sfx' && m.kind !== 'bgm').sort((a, b) => b.added - a.added);
   if (!items.length) { panel.append(h('div', { class: 'empty-box' }, '🎞️', h('p', {}, '아직 가져온 미디어가 없어요'))); return; }
   const grid = h('div', { class: 'media-grid' });
@@ -283,6 +298,21 @@ async function preview(key, make) {
   let blob = audioCache.get(key);
   if (!blob) { toast('소리 만드는 중…', 1000); blob = await make(); audioCache.set(key, blob); }
   previewEl = new Audio(URL.createObjectURL(blob)); previewEl.dataset.key = key; previewEl.play();
+}
+export function missingMedia() {
+  const info = S.project?.mediaInfo || {};
+  const used = new Set(S.project?.clips.map(c => c.mediaId).filter(Boolean));
+  return Object.entries(info).filter(([id]) => used.has(id) && !S.media.has(id));
+}
+// 기본 제공 소리는 다른 기기에서도 똑같이 다시 만들 수 있음
+export async function restoreGenerated() {
+  for (const [id, info] of missingMedia()) {
+    const list = info.kind === 'bgm' ? BGM : info.kind === 'sfx' ? SFX : null;
+    const item = list?.find(x => x.name === info.name);
+    if (!item) continue;
+    const blob = info.kind === 'bgm' ? await makeBgm(item, Math.round(info.duration) || 30) : await makeSfx(item);
+    await addBlob(blob, item.name, 'audio', { kind: info.kind, id });
+  }
 }
 async function addGen(kind, item, make) {
   toast(`"${item.name}" 추가하는 중…`, 1200);

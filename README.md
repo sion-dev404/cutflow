@@ -2,7 +2,8 @@
 
 설치 없이 브라우저에서 바로 쓰는 **무료 동영상 편집기**입니다. 컴퓨터·태블릿·휴대폰 어디서나 돌아가고, 파일은 서버로 올라가지 않고 기기 안(IndexedDB)에만 저장됩니다.
 
-👉 https://sion-dev404.github.io/cutflow/
+👉 https://cutflow.hangul-editor-cloud.workers.dev/ (Cloudflare, 로그인·클라우드 저장)
+👉 https://sion-dev404.github.io/cutflow/ (GitHub Pages 사본, 같은 서버 사용)
 
 ## 기능
 - 여러 트랙 타임라인: 끌어서 옮기기, 양 끝 잘라내기, 자르기(S), 복제, 당겨 삭제, 자석, 확대/축소, 트랙 음소거·숨기기·잠금
@@ -18,8 +19,16 @@
 - MP4/WebM 내보내기 (480p~1080p, 24/30/60fps), 소리만 내보내기, 현재 화면 PNG 저장
 - 되돌리기/다시 하기, 자동 저장, 여러 프로젝트 관리, 오프라인·홈 화면 설치(PWA)
 
+## 계정·클라우드 (Cloudflare Workers + D1)
+- 이메일·비밀번호 가입 (PBKDF2-SHA256, 세션 토큰은 해시로만 저장, 로그인 5회 실패 시 15분 잠금)
+- 프로젝트 편집 정보만 클라우드에 저장 — 영상 원본은 기기에 남고, 다른 기기에서는 "파일 연결"로 다시 붙임 (기본 제공 음악·효과음은 자동 복원)
+- 내 데이터 내려받기, 비밀번호 변경, 회원 탈퇴(즉시 삭제)
+- 개인정보처리방침 #/privacy, 이용약관 #/terms
+
 ## 개발
 ```
 npm install
-npm run dev
+npm run dev        # 화면 (5310)
+npm run dev:api    # 서버 + 로컬 D1 (8787)
+npm run deploy     # Cloudflare 배포
 ```

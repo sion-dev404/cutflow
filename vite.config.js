@@ -1,2 +1,5 @@
 import { defineConfig } from 'vite';
-export default defineConfig({ base: './', server: { port: 5310 } });
+export default defineConfig({
+  base: './',
+  server: { port: 5310, proxy: { '/api': 'http://127.0.0.1:8787' } },
+});

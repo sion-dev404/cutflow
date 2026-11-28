@@ -9,7 +9,12 @@ import { initPreview, fit } from './preview.js';
 import { openExport } from './exporter.js';
 import { splitSel, deleteSel, duplicateSel, copySel, paste, addMediaClip, stepFrame } from './actions.js';
 import { h, $, fmtTime, toast, confirmBox, promptBox } from './ui.js';
-import { projDur } from './store.js';
+import { projDur, setSaveHook } from './store.js';
+import { auth, loggedIn, openAuth, openAccount, cloudList, pullProject, deleteCloud, queuePush, flush } from './cloud.js';
+import { privacyDoc, termsDoc } from './docs.js';
+import { restoreGenerated } from './library.js';
+
+setSaveHook(p => queuePush(p));
 
 const app = $('#app');
 
@@ -18,43 +23,89 @@ const fam = FONTS.map(([f]) => 'family=' + f.replace(/ /g, '+') + (['Noto Sans K
 document.head.append(h('link', { rel: 'stylesheet', href: `https://fonts.googleapis.com/css2?${fam}&display=swap` }));
 
 // ---------- 첫 화면 ----------
+function authChip() {
+  const u = auth.user;
+  return u
+    ? h('button', { class: 'auth-chip on', title: '내 계정', onclick: openAccount }, '☁️ ', h('span', {}, u.email))
+    : h('button', { class: 'btn primary', onclick: () => openAuth('login') }, '로그인 / 가입');
+}
+
 async function showHome() {
   pause(); disposeAll();
+  clearListeners();
   S.project = null; S.sel = null;
   document.body.classList.remove('editing');
   app.innerHTML = '';
+  on('auth', showHome); on('cloudlist', showHome);
   let list = [];
   try { list = (await db.all('projects')).sort((a, b) => b.updated - a.updated); } catch (e) { console.warn(e); }
+  const local = new Map(list.map(p => [p.id, p]));
+  const remote = loggedIn() ? await cloudList() : [];
+  const items = list.map(p => ({ ...p, where: 'local' }));
+  for (const r of remote || []) {
+    const l = local.get(r.id);
+    if (!l) items.push({ ...r, where: 'cloud', clips: [] });
+    else { const it = items.find(x => x.id === r.id); it.synced = true; if (r.updated > l.updated) it.newer = true; }
+  }
+  items.sort((a, b) => b.updated - a.updated);
   const ratios = h('div', { class: 'new-grid' }, Object.entries(RATIOS).map(([k, r]) =>
     h('button', { class: 'new-card', onclick: () => createProject(k) },
       h('div', { class: 'new-frame' }, h('div', { class: 'rbox', style: { aspectRatio: `${r.w}/${r.h}` } }, k)),
       h('b', {}, r.label), h('small', {}, r.hint))));
   const projects = h('div', { class: 'proj-grid' });
-  for (const p of list) {
+  for (const p of items) {
+    const tag = p.where === 'cloud' ? '☁️ 클라우드에만 있음' : p.newer ? '☁️ 다른 기기에서 바뀜' : p.synced ? '☁️ 동기화됨' : loggedIn() ? '💾 이 기기' : '';
     projects.append(h('div', { class: 'proj-card', onclick: () => openProject(p.id) },
-      h('div', { class: 'proj-thumb', style: p.thumb ? { backgroundImage: `url(${p.thumb})` } : {} }, h('span', { class: 'ratio-tag' }, p.ratio)),
+      h('div', { class: 'proj-thumb', style: p.thumb ? { backgroundImage: `url(${p.thumb})` } : {} }, h('span', { class: 'ratio-tag' }, p.ratio), tag ? h('span', { class: 'sync-tag' }, tag) : null),
       h('div', { class: 'proj-info' },
         h('b', {}, p.name),
-        h('small', {}, new Date(p.updated).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) + ` · ${fmtTime(p.clips.reduce((m, c) => Math.max(m, c.start + c.dur), 0), false)}`)),
-      h('div', { class: 'proj-act' },
-        h('button', { class: 'mini', title: '이름 바꾸기', onclick: async e => { e.stopPropagation(); const n = await promptBox('이름 바꾸기', p.name); if (n) { p.name = n; await db.put('projects', p); showHome(); } } }, '✏️'),
-        h('button', { class: 'mini', title: '복사본 만들기', onclick: async e => { e.stopPropagation(); await duplicateProject(p); showHome(); } }, '⧉'),
+        h('small', {}, new Date(p.updated).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) + (p.clips?.length ? ` · ${fmtTime(p.clips.reduce((m, c) => Math.max(m, c.start + c.dur), 0), false)}` : ''))),
+      p.where === 'local' ? h('div', { class: 'proj-act' },
+        h('button', { class: 'mini', title: '이름 바꾸기', onclick: async e => { e.stopPropagation(); const n = await promptBox('이름 바꾸기', p.name); if (n) { const lp = local.get(p.id); lp.name = n; lp.updated = Date.now(); await db.put('projects', lp); queuePush(lp); await flush(); showHome(); } } }, '✏️'),
+        h('button', { class: 'mini', title: '복사본 만들기', onclick: async e => { e.stopPropagation(); await duplicateProject(local.get(p.id)); showHome(); } }, '⧉'),
         h('button', { class: 'mini', title: '삭제', onclick: async e => {
           e.stopPropagation();
-          if (!(await confirmBox('프로젝트 삭제', `"${p.name}"을(를) 삭제할까요? 되돌릴 수 없어요.`, '삭제'))) return;
+          const msg = p.synced ? `"${p.name}"을(를) 이 기기와 클라우드에서 모두 삭제할까요? 되돌릴 수 없어요.` : `"${p.name}"을(를) 삭제할까요? 되돌릴 수 없어요.`;
+          if (!(await confirmBox('프로젝트 삭제', msg, '삭제'))) return;
           for (const m of await db.byProject(p.id)) await db.del('media', m.id);
-          await db.del('projects', p.id); showHome();
+          await db.del('projects', p.id);
+          if (p.synced) await deleteCloud(p.id);
+          showHome();
+        } }, '🗑️')) : h('div', { class: 'proj-act' },
+        h('button', { class: 'mini', title: '클라우드에서 삭제', onclick: async e => {
+          e.stopPropagation();
+          if (!(await confirmBox('클라우드에서 삭제', `"${p.name}"을(를) 클라우드에서 삭제할까요? 되돌릴 수 없어요.`, '삭제'))) return;
+          await deleteCloud(p.id); showHome();
         } }, '🗑️'))));
   }
   app.append(h('div', { class: 'home' },
-    h('header', { class: 'home-head' }, h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, '▶'), '컷플로우'), h('span', { class: 'muted' }, '무료 · 설치 없이 · 모든 기기에서')),
+    h('header', { class: 'home-head' }, h('div', { class: 'logo' }, h('span', { class: 'logo-mark' }, '▶'), '컷플로우'), h('div', { class: 'head-r' }, h('span', { class: 'muted hide-sm' }, '무료 · 설치 없이 · 모든 기기에서'), authChip())),
     h('section', { class: 'hero' }, h('h1', {}, '누구나 쉽게 만드는 동영상'),
-      h('p', {}, '자르기·자막·스티커·필터·전환·배경음악·크로마키·녹화까지. 워터마크도, 회원가입도, 요금도 없어요. 파일은 서버로 올라가지 않고 이 기기에만 저장돼요.')),
+      h('p', {}, '자르기·자막·스티커·필터·전환·배경음악·크로마키·녹화까지. 워터마크도, 요금도 없어요. 영상 파일은 서버로 올라가지 않고 이 기기에만 저장돼요.'),
+      loggedIn() ? null : h('p', { class: 'hero-sub' }, '로그인하면 편집 중인 프로젝트를 클라우드에 저장해서 휴대폰·컴퓨터 어디서나 이어서 편집할 수 있어요. 로그인 없이도 모든 기능을 쓸 수 있어요.')),
     h('h2', {}, '새 동영상 만들기'), ratios,
-    h('h2', {}, `내 프로젝트 ${list.length ? `(${list.length})` : ''}`),
-    list.length ? projects : h('div', { class: 'empty-box' }, '🎬', h('p', {}, '아직 만든 프로젝트가 없어요. 위에서 화면 비율을 골라 시작해 보세요!')),
-    h('footer', { class: 'home-foot muted small' }, '컷플로우 — 브라우저에서 바로 돌아가는 무료 동영상 편집기. 홈 화면에 추가하면 앱처럼 쓸 수 있어요.'),
+    h('h2', {}, `내 프로젝트 ${items.length ? `(${items.length})` : ''}`),
+    remote === null ? h('p', { class: 'muted small' }, '⚠️ 클라우드에 연결하지 못해서 이 기기의 프로젝트만 보여요.') : null,
+    items.length ? projects : h('div', { class: 'empty-box' }, '🎬', h('p', {}, '아직 만든 프로젝트가 없어요. 위에서 화면 비율을 골라 시작해 보세요!')),
+    footer(),
   ));
+}
+
+function footer() {
+  return h('footer', { class: 'home-foot muted small' },
+    h('p', {}, '컷플로우 — 브라우저에서 바로 돌아가는 무료 동영상 편집기. 홈 화면에 추가하면 앱처럼 쓸 수 있어요.'),
+    h('p', {}, h('a', { href: '#/privacy' }, h('b', {}, '개인정보처리방침')), ' · ', h('a', { href: '#/terms' }, '이용약관'), ' · ', h('a', { href: 'https://github.com/sion-dev404/cutflow', target: '_blank', rel: 'noopener' }, '소스 코드')));
+}
+
+function showDoc(kind) {
+  pause(); disposeAll(); clearListeners();
+  S.project = null;
+  document.body.classList.remove('editing');
+  app.innerHTML = '';
+  app.append(h('div', { class: 'home doc' },
+    h('header', { class: 'home-head' }, h('a', { class: 'logo', href: '#' }, h('span', { class: 'logo-mark' }, '▶'), '컷플로우'), h('a', { class: 'btn', href: '#' }, '← 처음으로')),
+    kind === 'terms' ? termsDoc() : privacyDoc(), footer()));
+  scrollTo(0, 0);
 }
 
 async function createProject(ratio) {
@@ -76,13 +127,20 @@ async function duplicateProject(p) {
 
 async function openProject(id) {
   if (location.hash !== '#/edit/' + id) { location.hash = '#/edit/' + id; return; }
-  const p = await db.get('projects', id).catch(() => null);
+  let p = await db.get('projects', id).catch(() => null);
+  if (loggedIn()) {
+    // 클라우드에 더 새 버전이 있으면 받아 옴
+    const remote = await cloudList();
+    const r = remote?.find(x => x.id === id);
+    if (r && (!p || r.updated > p.updated)) { try { p = await pullProject(id); toast('클라우드에서 최신 내용을 불러왔어요'); } catch (e) { toast(e.message); } }
+  }
   if (!p) { toast('프로젝트를 찾을 수 없어요'); location.hash = ''; return; }
   S.project = p; S.sel = null; S.time = 0;
   await loadProjectMedia(p.id);
   buildEditor();
   resetHistory();
   for (const c of p.clips) if (c.kind === 'text') ensureFont(c.text.font);
+  restoreGenerated().catch(e => console.warn(e));
   setTimeout(() => { fitZoom(); seek(0); }, 50);
 }
 
@@ -96,10 +154,14 @@ function buildEditor() {
   const undoB = h('button', { class: 'icon-btn', title: '되돌리기 (Ctrl+Z)', onclick: undo }, '↶');
   const redoB = h('button', { class: 'icon-btn', title: '다시 하기 (Ctrl+Y)', onclick: redo }, '↷');
   const saved = h('span', { class: 'saved muted small' }, '저장됨');
+  const acct = h('button', { class: 'icon-btn acct', onclick: () => (loggedIn() ? openAccount() : openAuth('login')) });
+  const paintAcct = () => { acct.textContent = loggedIn() ? '☁️' : '👤'; acct.title = loggedIn() ? auth.user?.email + ' (클라우드 저장 중)' : '로그인하면 클라우드에 저장돼요'; };
+  paintAcct(); on('auth', () => { paintAcct(); if (loggedIn()) saveNow(); });
+  on('sync', st => { saved.textContent = { wait: '저장 중…', busy: '☁️ 올리는 중…', ok: '☁️ 클라우드 저장됨', offline: '💾 기기에 저장됨 (오프라인)', error: '⚠️ 클라우드 저장 실패' }[st]; });
   const head = h('header', { class: 'top' },
     h('button', { class: 'icon-btn', title: '내 프로젝트', onclick: async () => { await saveNow(); location.hash = ''; } }, '⌂'),
     h('div', { class: 'logo sm' }, h('span', { class: 'logo-mark' }, '▶')),
-    name, saved, h('div', { class: 'grow' }), undoB, redoB,
+    name, saved, h('div', { class: 'grow' }), undoB, redoB, acct,
     h('button', { class: 'btn primary', onclick: openExport }, '⬇ 내보내기'));
 
   const rail = h('nav', { class: 'rail' });
@@ -149,7 +211,7 @@ function buildEditor() {
   const hist = () => { undoB.disabled = !canUndo(); redoB.disabled = !canRedo(); };
   on('change', hist); on('history', hist);
   on('change', () => (saved.textContent = '저장 중…'));
-  on('saved', () => (saved.textContent = '저장됨 ✓'));
+  on('saved', () => { if (!loggedIn()) saved.textContent = '💾 기기에 저장됨'; });
   on('select', () => { if (S.sel && innerWidth <= 860 && document.body.dataset.sheet === 'insp') openSheet('insp'); });
   upd(); hist();
 
@@ -206,10 +268,12 @@ addEventListener('keydown', e => {
 // ---------- 라우팅 ----------
 function route() {
   const m = location.hash.match(/^#\/edit\/(.+)$/);
+  if (location.hash === '#/privacy') return showDoc('privacy');
+  if (location.hash === '#/terms') return showDoc('terms');
   if (m) openProject(m[1]); else showHome();
 }
 addEventListener('hashchange', () => { if (S.project) saveNow(); route(); });
-addEventListener('beforeunload', () => { if (S.project) saveNow(); });
+addEventListener('beforeunload', () => { if (S.project) saveNow(); flush(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.project) saveNow(); });
 navigator.storage?.persist?.().catch(() => {});
 route();

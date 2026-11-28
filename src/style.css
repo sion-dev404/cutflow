@@ -303,3 +303,38 @@ body.exporting .preview-canvas { outline: 3px solid var(--danger); }
   .media-grid, .preset-grid { grid-template-columns: repeat(2, 1fr); }
   .filter-grid { grid-template-columns: repeat(4, 1fr); }
 }
+
+/* ---------- 계정·문서 ---------- */
+a { color: #b9a6ff; }
+.head-r { display: flex; align-items: center; gap: 12px; }
+.auth-chip { background: var(--bg3); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auth-chip:hover { border-color: var(--acc); }
+.hero-sub { margin-top: 12px !important; color: var(--fg) !important; font-size: 13px; }
+.sync-tag { position: absolute; right: 8px; bottom: 8px; background: #000b; border-radius: 6px; padding: 2px 6px; font-size: 11px; }
+.auth-form { display: flex; flex-direction: column; gap: 10px; }
+.auth-form .btn.big { margin: 4px 0 0; }
+.form-err { color: var(--danger); min-height: 1em; margin: 0; font-size: 13px; }
+.consent { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.consent-box { font-size: 12px; color: var(--mut); padding-left: 4px; }
+.consent-box p { margin: 3px 0; }
+.t-center { text-align: center; }
+p.t-center { margin: 2px 0; }
+.account p { margin: 6px 0; }
+.account .inp { margin-bottom: 6px; }
+.missing-box { background: #ffb02e1a; border: 1px solid #ffb02e66; border-radius: 12px; padding: 10px; margin: 8px 0 12px; }
+.missing-box p { margin: 4px 0 8px; }
+.missing-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: 6px 0; font-size: 12.5px; }
+.missing-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc { max-width: 860px; }
+.doc .logo { color: var(--fg); text-decoration: none; }
+.doc .btn { text-decoration: none; }
+.doc-body { line-height: 1.75; margin-top: 24px; }
+.doc-body h1 { font-size: 28px; margin-bottom: 4px; }
+.doc-sec h2 { font-size: 17px; margin: 28px 0 8px; }
+.doc-body li { margin: 3px 0; }
+.doc-table { overflow-x: auto; margin: 10px 0; }
+.doc-table table { border-collapse: collapse; width: 100%; font-size: 13px; min-width: 560px; }
+.doc-table th, .doc-table td { border: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; }
+.doc-table th { background: var(--bg3); }
+.home-foot p { margin: 4px 0; }
+@media (max-width: 600px) { .hide-sm { display: none; } .auth-chip { max-width: 150px; } }
