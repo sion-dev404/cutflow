@@ -1,0 +1,17 @@
+{
+  "name": "cutflow",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "컷플로우 — 모든 기기에서 쓰는 무료 동영상 편집기",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^6.4.1"
+  },
+  "author": "sion-dev404",
+  "homepage": "https://sion-dev404.github.io/cutflow/"
+}

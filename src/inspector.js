@@ -1,0 +1,265 @@
+// 오른쪽 속성 패널
+import { S, on, emit, commit, selClip, trackById, setSpeed, defFilter, RATIOS, mediaDur, isAV, projDur } from './store.js';
+import { requestDraw, seek, play } from './engine.js';
+import { h, clamp, fmtTime } from './ui.js';
+import { splitSel, duplicateSel, deleteSel, detachAudio, moveLayer } from './actions.js';
+import { FONTS, SHAPES } from './library.js';
+import { FONT_STACK } from './engine.js';
+
+let root;
+export function initInspector(el) {
+  root = el;
+  on('select', render); on('history', render); on('props', render);
+  on('focusInspector', () => { const ta = root.querySelector('textarea'); ta?.focus(); });
+  render();
+}
+
+const live = () => { requestDraw(); emit('livechange'); };
+const done = () => commit();
+
+// ---------- 입력 도우미 ----------
+function row(label, ...ctl) { return h('label', { class: 'row' }, h('span', { class: 'rl' }, label), ...ctl); }
+function range(label, obj, key, { min = 0, max = 100, step = 1, unit = '', mul = 1, set } = {}) {
+  const val = () => +(obj[key] * mul).toFixed(step < 1 ? 2 : 0);
+  const out = h('input', { class: 'num', type: 'number', value: val(), step });
+  const inp = h('input', { type: 'range', min, max, step, value: val() });
+  const apply = v => { v = +v; if (!isFinite(v)) return; if (set) set(v / mul); else obj[key] = v / mul; };
+  inp.addEventListener('input', () => { apply(inp.value); out.value = inp.value; live(); });
+  inp.addEventListener('change', done);
+  out.addEventListener('change', () => { apply(out.value); inp.value = out.value; live(); done(); });
+  inp.addEventListener('dblclick', () => { /* 두 번 누르면 기본값 */ });
+  return h('div', { class: 'row rng' }, h('span', { class: 'rl' }, label), inp, out, unit ? h('span', { class: 'unit' }, unit) : null);
+}
+function color(label, obj, key) {
+  const v = /^#[0-9a-f]{6}$/i.test(obj[key]) ? obj[key] : '#ffffff';
+  const inp = h('input', { type: 'color', value: v });
+  inp.addEventListener('input', () => { obj[key] = inp.value; live(); });
+  inp.addEventListener('change', done);
+  return row(label, inp);
+}
+function select(label, obj, key, opts, after) {
+  const s = h('select', { class: 'sel' }, opts.map(([v, t]) => h('option', { value: v, selected: obj[key] === v }, t)));
+  s.addEventListener('change', () => { obj[key] = s.value; live(); done(); after?.(); });
+  return row(label, s);
+}
+function toggle(label, obj, key, after) {
+  const b = h('input', { type: 'checkbox', checked: !!obj[key] });
+  b.addEventListener('change', () => { obj[key] = b.checked; live(); done(); after?.(); });
+  return h('label', { class: 'row chk' }, b, h('span', {}, label));
+}
+function chips(opts, cur, pick) {
+  return h('div', { class: 'chips' }, opts.map(([v, t]) =>
+    h('button', { class: 'chip' + (cur === v ? ' on' : ''), onclick: e => { pick(v); e.currentTarget.parentNode.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); live(); done(); } }, t)));
+}
+function sec(title, open, ...kids) {
+  const d = h('details', { class: 'isec', open }, h('summary', {}, title), h('div', { class: 'isec-body' }, ...kids));
+  return d;
+}
+function btns(...b) { return h('div', { class: 'btn-row' }, ...b); }
+function btn(t, f, cls = '') { return h('button', { class: 'btn sm ' + cls, onclick: f }, t); }
+
+const ANIMS = [['none', '없음'], ['fade', '페이드'], ['riseFade', '떠오르기'], ['slideL', '왼쪽에서'], ['slideR', '오른쪽에서'], ['slideU', '위에서'], ['slideD', '아래에서'],
+  ['zoomIn', '확대'], ['zoomOut', '축소'], ['pop', '톡 튀기'], ['bounce', '통통'], ['spin', '회전'], ['flip', '뒤집기'], ['blur', '흐림'],
+  ['wipeL', '닦기 →'], ['wipeR', '닦기 ←'], ['wipeU', '닦기 ↑'], ['wipeD', '닦기 ↓'], ['circle', '원형'], ['diamond', '마름모']];
+const LOOPS = [['none', '없음'], ['pulse', '두근두근'], ['float', '둥실둥실'], ['spin', '빙글빙글'], ['shake', '흔들흔들'], ['swing', '시계추'], ['blink', '깜빡깜빡'], ['heart', '심장 박동']];
+const KB = [['none', '없음'], ['zoomIn', '천천히 확대'], ['zoomOut', '천천히 축소'], ['panL', '왼→오 이동'], ['panR', '오→왼 이동'], ['panU', '위로 이동'], ['panD', '아래로 이동']];
+const BLENDS = [['source-over', '보통'], ['multiply', '곱하기'], ['screen', '스크린'], ['overlay', '오버레이'], ['darken', '어둡게'], ['lighten', '밝게'],
+  ['color-dodge', '닷지'], ['color-burn', '번'], ['hard-light', '하드 라이트'], ['soft-light', '소프트 라이트'], ['difference', '차이'], ['exclusion', '제외'], ['hue', '색조'], ['saturation', '채도'], ['color', '색상'], ['luminosity', '광도']];
+const TEXT_ANIMS = [['none', '없음'], ['typewriter', '타자기'], ['words', '단어씩'], ['wave', '물결'], ['rainbow', '무지개'], ['jelly', '젤리'], ['glow', '빛나기']];
+
+export const FILTER_PRESETS = [
+  ['none', '원본', {}], ['bw', '흑백', { grayscale: 100, contrast: 110 }], ['vintage', '빈티지', { sepia: 45, contrast: 110, saturate: 80, temp: 20, vignette: 30 }],
+  ['warm', '따뜻하게', { temp: 40, saturate: 110 }], ['cool', '차갑게', { temp: -40, saturate: 95 }], ['vivid', '선명하게', { contrast: 120, saturate: 140 }],
+  ['drama', '드라마틱', { contrast: 145, saturate: 80, brightness: 95, vignette: 55 }], ['dream', '몽환', { brightness: 112, saturate: 120, blur: 1.5, contrast: 90 }],
+  ['retro', '레트로', { sepia: 25, hue: -15, saturate: 130, contrast: 95, temp: 25 }], ['noir', '누아르', { grayscale: 100, contrast: 160, brightness: 90, vignette: 60 }],
+  ['pastel', '파스텔', { brightness: 112, saturate: 65, contrast: 88 }], ['neon', '네온', { saturate: 220, contrast: 120, hue: 20 }],
+  ['sunset', '노을', { temp: 55, saturate: 125, contrast: 105, hue: -10 }], ['cinema', '시네마', { contrast: 118, saturate: 88, temp: -12, vignette: 35 }],
+  ['fadeout', '바랜 사진', { contrast: 78, brightness: 112, saturate: 80, sepia: 15 }], ['forest', '숲속', { hue: 25, saturate: 115, temp: -10 }],
+  ['bright', '화사하게', { brightness: 118, contrast: 105, saturate: 110 }], ['invert', '반전', { invert: 100 }], ['night', '야간', { brightness: 70, temp: -50, saturate: 70, contrast: 120 }],
+];
+
+function render() {
+  if (!root) return;
+  root.innerHTML = '';
+  const c = selClip();
+  if (!c) return projectPanel();
+  const kindName = { video: '동영상', image: '사진', audio: '오디오', text: '텍스트', sticker: '스티커', shape: '도형', color: '배경' }[c.kind];
+  root.append(h('div', { class: 'insp-head' }, h('b', {}, kindName), h('span', { class: 'muted small' }, `${fmtTime(c.start)} ~ ${fmtTime(c.start + c.dur)}`)));
+  root.append(btns(
+    btn('✂️ 자르기', splitSel), btn('⧉ 복제', duplicateSel), btn('⬆ 위로', () => moveLayer(-1)), btn('⬇ 아래로', () => moveLayer(1)),
+    c.kind === 'video' ? btn('🔈 소리 분리', detachAudio) : null, btn('🗑️ 삭제', () => deleteSel(), 'danger')));
+
+  if (c.kind === 'text') root.append(textSection(c));
+  if (c.kind === 'sticker') root.append(sec('스티커', true,
+    (() => { const i = h('input', { class: 'inp', value: c.sticker.emoji }); i.addEventListener('input', () => { c.sticker.emoji = i.value || '⭐'; live(); }); i.addEventListener('change', done); return row('이모지', i); })(),
+    range('크기', c.sticker, 'size', { min: 40, max: 1200 })));
+  if (c.kind === 'shape') root.append(sec('도형', true,
+    select('모양', c.shape, 'type', SHAPES),
+    color('채우기', c.shape, 'fill'), toggle('그라데이션', c.shape, 'grad'), color('두 번째 색', c.shape, 'fill2'),
+    range('테두리 두께', c.shape, 'strokeW', { min: 0, max: 60 }), color('테두리 색', c.shape, 'stroke'),
+    range('가로', c.shape, 'w', { min: 10, max: 4000 }), range('세로', c.shape, 'h', { min: 4, max: 4000 })));
+  if (c.kind === 'color') root.append(sec('배경', true,
+    select('종류', c.bg, 'type', [['solid', '단색'], ['linear', '선형 그라데이션'], ['radial', '원형 그라데이션']]),
+    color('색 1', c.bg, 'c1'), color('색 2', c.bg, 'c2'), range('각도', c.bg, 'angle', { min: 0, max: 360, unit: '°' }), toggle('움직이게', c.bg, 'animate')));
+
+  root.append(timingSection(c));
+  if (c.kind !== 'audio') root.append(transformSection(c));
+  if (c.kind === 'video' || c.kind === 'image') root.append(filterSection(c));
+  if (c.kind === 'text' || c.kind === 'sticker' || c.kind === 'shape') root.append(sec('색 보정', false,
+    range('밝기', c.filter, 'brightness', { min: 0, max: 200, unit: '%' }), range('색조 회전', c.filter, 'hue', { min: -180, max: 180, unit: '°' }), range('흐림', c.filter, 'blur', { min: 0, max: 40, step: 0.5 })));
+  if (c.kind !== 'audio') root.append(animSection(c));
+  if (c.kind === 'video' || c.kind === 'image') root.append(sec('크로마키 (배경 지우기)', false,
+    toggle('크로마키 켜기', c.chroma, 'on'),
+    btns(btn('초록 화면', () => { c.chroma.color = '#00ff00'; c.chroma.on = true; live(); done(); render(); }), btn('파란 화면', () => { c.chroma.color = '#0047ff'; c.chroma.on = true; live(); done(); render(); })),
+    color('지울 색', c.chroma, 'color'), range('허용 범위', c.chroma, 'tol', { min: 0.02, max: 0.9, step: 0.01 }),
+    h('p', { class: 'muted small' }, '초록/파란 천 앞에서 찍은 영상의 배경을 투명하게 만들어요. 아래 트랙에 배경을 깔아 보세요.')));
+  if (isAV(c)) root.append(audioSection(c));
+}
+
+function textSection(c) {
+  const T = c.text;
+  const ta = h('textarea', { class: 'inp ta', rows: 3, value: T.content });
+  ta.addEventListener('input', () => { T.content = ta.value; live(); });
+  ta.addEventListener('change', () => { done(); emit('change'); });
+  const fontSel = h('select', { class: 'sel' }, FONTS.map(([f, n]) => h('option', { value: f, selected: T.font === f, style: { fontFamily: FONT_STACK(f) } }, n)));
+  fontSel.addEventListener('change', async () => { T.font = fontSel.value; await ensureFont(T.font); live(); done(); });
+  const style = (k, label) => h('button', { class: 'chip' + (T[k] ? ' on' : ''), onclick: e => { T[k] = !T[k]; e.currentTarget.classList.toggle('on', T[k]); live(); done(); } }, label);
+  const align = h('div', { class: 'chips' }, [['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([v, t]) =>
+    h('button', { class: 'chip' + (T.align === v ? ' on' : ''), onclick: e => { T.align = v; e.currentTarget.parentNode.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === e.currentTarget)); live(); done(); } }, t)));
+  return h('div', {},
+    sec('텍스트', true, ta, row('글꼴', fontSel), h('div', { class: 'chips' }, style('bold', '굵게'), style('italic', '기울임'), style('upper', '대문자')), align,
+      range('크기', T, 'size', { min: 10, max: 500 }), color('글자 색', T, 'color'),
+      range('자간', T, 'spacing', { min: -10, max: 80 }), range('줄 간격', T, 'lineH', { min: 0.8, max: 3, step: 0.05 })),
+    sec('글자 효과', false,
+      h('div', { class: 'rl-block' }, '글자 애니메이션'), chips(TEXT_ANIMS, T.anim, v => (T.anim = v)),
+      range('외곽선', T, 'stroke', { min: 0, max: 30 }), color('외곽선 색', T, 'strokeColor'),
+      range('그림자', T, 'shadow', { min: 0, max: 80 }), color('그림자 색', T, 'shadowColor'),
+      toggle('배경 상자', T, 'bg'), color('상자 색', T, 'bgColor'), range('상자 투명도', T, 'bgAlpha', { min: 0, max: 100, mul: 100, unit: '%' }),
+      range('상자 여백', T, 'bgPad', { min: 0, max: 120 }), range('상자 둥글게', T, 'bgRadius', { min: 0, max: 200 })));
+}
+
+function timingSection(c) {
+  const st = h('input', { class: 'num w', type: 'number', step: 0.1, min: 0, value: c.start.toFixed(2) });
+  const du = h('input', { class: 'num w', type: 'number', step: 0.1, min: 0.1, value: c.dur.toFixed(2) });
+  st.addEventListener('change', () => { c.start = Math.max(0, +st.value || 0); done(); });
+  du.addEventListener('change', () => {
+    let d = Math.max(0.1, +du.value || 0.1);
+    if (isAV(c)) d = Math.min(d, (mediaDur(c) - c.in) / c.speed);
+    c.dur = d; du.value = d.toFixed(2); done();
+  });
+  const kids = [row('시작(초)', st), row('길이(초)', du)];
+  if (c.kind === 'video' || c.kind === 'audio') {
+    const sp = c.speed;
+    kids.push(h('div', { class: 'rl-block' }, '속도'),
+      chips([[0.25, '0.25×'], [0.5, '0.5×'], [0.75, '0.75×'], [1, '1×'], [1.5, '1.5×'], [2, '2×'], [4, '4×']], sp, v => { setSpeed(c, v); emit('change'); }),
+      range('직접 입력', c, 'speed', { min: 0.1, max: 8, step: 0.05, unit: '×', set: v => { setSpeed(c, v); } }));
+  }
+  return sec('시간·속도', false, ...kids, btns(btn('재생 헤드로 시작 옮기기', () => { c.start = S.time; done(); })));
+}
+
+function transformSection(c) {
+  const P = S.project;
+  const kids = [
+    range('가로 위치', c, 'x', { min: -50, max: 150, mul: 100, unit: '%' }),
+    range('세로 위치', c, 'y', { min: -50, max: 150, mul: 100, unit: '%' }),
+    range('크기', c, 'scale', { min: 5, max: 400, mul: 100, unit: '%' }),
+    range('회전', c, 'rot', { min: -180, max: 180, unit: '°' }),
+    range('불투명도', c, 'opacity', { min: 0, max: 100, mul: 100, unit: '%' }),
+    btns(
+      btn('↔ 좌우 반전', () => { c.flipH = !c.flipH; live(); done(); }),
+      btn('↕ 상하 반전', () => { c.flipV = !c.flipV; live(); done(); }),
+      btn('⊕ 가운데', () => { c.x = 0.5; c.y = 0.5; live(); done(); render(); }),
+      btn('↺ 초기화', () => { Object.assign(c, { x: 0.5, y: 0.5, scale: 1, rot: 0, opacity: 1, flipH: false, flipV: false }); live(); done(); render(); })),
+  ];
+  if (c.kind === 'video' || c.kind === 'image') {
+    kids.unshift(h('div', { class: 'rl-block' }, '화면 맞춤'), chips([['contain', '맞추기'], ['cover', '꽉 채우기'], ['stretch', '늘이기']], c.fit, v => (c.fit = v)));
+    kids.push(h('div', { class: 'rl-block' }, '자르기(가장자리)'),
+      range('왼쪽', c.crop, 'l', { min: 0, max: 45, mul: 100, unit: '%' }), range('오른쪽', c.crop, 'r', { min: 0, max: 45, mul: 100, unit: '%' }),
+      range('위', c.crop, 't', { min: 0, max: 45, mul: 100, unit: '%' }), range('아래', c.crop, 'b', { min: 0, max: 45, mul: 100, unit: '%' }));
+  }
+  if (c.kind !== 'text') kids.push(range('모서리 둥글게', c, 'radius', { min: 0, max: 540 }));
+  if (c.kind === 'video' || c.kind === 'image' || c.kind === 'color') kids.push(range('테두리', c, 'border', { min: 0, max: 60 }), color('테두리 색', c, 'borderColor'));
+  kids.push(range('그림자', c, 'shadow', { min: 0, max: 100 }), select('혼합 모드', c, 'blend', BLENDS));
+  if (c.kind === 'video' || c.kind === 'image') kids.push(btns(
+    btn('화면 속 화면(PIP)', () => { Object.assign(c, { scale: 0.33, x: 0.8, y: 0.78, radius: 30, border: 6, shadow: 30 }); live(); done(); render(); }),
+    btn('왼쪽 절반', () => { Object.assign(c, { fit: 'cover', scale: 1, x: 0.25, crop: { l: 0.25, r: 0.25, t: 0, b: 0 } }); live(); done(); render(); }),
+    btn('오른쪽 절반', () => { Object.assign(c, { fit: 'cover', scale: 1, x: 0.75, crop: { l: 0.25, r: 0.25, t: 0, b: 0 } }); live(); done(); render(); })));
+  return sec('위치·크기', c.kind !== 'video', ...kids);
+}
+
+function filterSection(c) {
+  const grid = h('div', { class: 'filter-grid' });
+  for (const [id, name, vals] of FILTER_PRESETS) {
+    grid.append(h('button', { class: 'fchip' + (c.preset === id ? ' on' : ''), onclick: () => {
+      c.preset = id; c.filter = Object.assign(defFilter(), vals); live(); done(); render();
+    } }, h('div', { class: 'fsw', style: { filter: cssPreview(Object.assign(defFilter(), vals)) } }), h('small', {}, name)));
+  }
+  const f = c.filter;
+  return h('div', {},
+    sec('필터', true, grid),
+    sec('색 보정', false,
+      range('밝기', f, 'brightness', { min: 0, max: 200, unit: '%' }), range('대비', f, 'contrast', { min: 0, max: 200, unit: '%' }),
+      range('채도', f, 'saturate', { min: 0, max: 300, unit: '%' }), range('색 온도', f, 'temp', { min: -100, max: 100 }),
+      range('색조 회전', f, 'hue', { min: -180, max: 180, unit: '°' }), range('흐림', f, 'blur', { min: 0, max: 40, step: 0.5 }),
+      range('흑백', f, 'grayscale', { min: 0, max: 100, unit: '%' }), range('세피아', f, 'sepia', { min: 0, max: 100, unit: '%' }),
+      range('반전', f, 'invert', { min: 0, max: 100, unit: '%' }), range('비네팅', f, 'vignette', { min: 0, max: 100, unit: '%' }),
+      btns(btn('보정 초기화', () => { c.filter = defFilter(); c.preset = 'none'; live(); done(); render(); }))));
+}
+function cssPreview(f) {
+  const p = [`brightness(${f.brightness}%)`, `contrast(${f.contrast}%)`, `saturate(${f.saturate}%)`, `hue-rotate(${f.hue}deg)`, `grayscale(${f.grayscale}%)`, `sepia(${f.sepia + Math.max(0, f.temp) * 0.4}%)`, `invert(${f.invert}%)`];
+  return p.join(' ');
+}
+
+function animSection(c) {
+  const kids = [
+    h('div', { class: 'rl-block' }, '나타날 때'), chips(ANIMS, c.animIn, v => (c.animIn = v)),
+    range('나타나는 시간', c, 'animInDur', { min: 0.1, max: 3, step: 0.1, unit: '초' }),
+    h('div', { class: 'rl-block' }, '사라질 때'), chips(ANIMS, c.animOut, v => (c.animOut = v)),
+    range('사라지는 시간', c, 'animOutDur', { min: 0.1, max: 3, step: 0.1, unit: '초' }),
+    h('div', { class: 'rl-block' }, '계속 움직이기'), chips(LOOPS, c.loop, v => (c.loop = v)),
+  ];
+  if (c.kind === 'video' || c.kind === 'image') kids.push(h('div', { class: 'rl-block' }, '켄 번스 (천천히 움직이는 카메라)'), chips(KB, c.kb, v => (c.kb = v)));
+  kids.push(btns(btn('▶ 미리 보기', () => { seek(c.start); play(); })));
+  return sec('애니메이션·전환', c.kind === 'text' || c.kind === 'sticker', ...kids);
+}
+
+function audioSection(c) {
+  return sec('소리', true,
+    toggle('음소거', c, 'muted', () => emit('change')),
+    range('볼륨', c, 'volume', { min: 0, max: 200, mul: 100, unit: '%' }),
+    range('페이드 인', c, 'fadeIn', { min: 0, max: 10, step: 0.1, unit: '초', set: v => { c.fadeIn = Math.min(v, c.dur / 2); } }),
+    range('페이드 아웃', c, 'fadeOut', { min: 0, max: 10, step: 0.1, unit: '초', set: v => { c.fadeOut = Math.min(v, c.dur / 2); } }),
+    btns(btn('페이드 적용(1초)', () => { c.fadeIn = c.fadeOut = Math.min(1, c.dur / 2); done(); render(); })));
+}
+
+function projectPanel() {
+  const P = S.project; if (!P) return;
+  const name = h('input', { class: 'inp', value: P.name });
+  name.addEventListener('change', () => { P.name = name.value || '제목 없는 동영상'; done(); emit('rename'); });
+  const ratios = h('div', { class: 'ratio-grid' }, Object.entries(RATIOS).map(([k, r]) =>
+    h('button', { class: 'ratio' + (P.ratio === k ? ' on' : ''), onclick: () => { P.ratio = k; P.w = r.w; P.h = r.h; done(); emit('resize'); render(); } },
+      h('div', { class: 'rbox', style: { aspectRatio: `${r.w}/${r.h}` } }), h('small', {}, k))));
+  root.append(
+    h('div', { class: 'insp-head' }, h('b', {}, '프로젝트')),
+    sec('기본 설정', true, row('이름', name), h('div', { class: 'rl-block' }, '화면 비율'), ratios, color('배경색', P, 'bg'),
+      h('p', { class: 'muted small' }, `길이 ${fmtTime(projDur())} · 클립 ${P.clips.length}개 · ${P.w}×${P.h}`)),
+    sec('사용 방법', true, h('ol', { class: 'howto' },
+      h('li', {}, '왼쪽 ', h('b', {}, '내 미디어'), '에서 영상·사진을 가져와요.'),
+      h('li', {}, '텍스트·스티커·도형·배경·음악을 눌러 추가해요.'),
+      h('li', {}, '타임라인에서 끌어서 옮기고, 양 끝을 끌어 길이를 줄여요.'),
+      h('li', {}, '미리보기 화면에서 요소를 끌어 위치·크기·회전을 바꿔요.'),
+      h('li', {}, '오른쪽 위 ', h('b', {}, '내보내기'), '로 동영상 파일을 저장해요.'))),
+    sec('단축키', false, h('div', { class: 'keys' },
+      ...[['Space', '재생/정지'], ['S', '자르기'], ['Delete', '삭제'], ['Shift+Delete', '당겨 삭제'], ['Ctrl+Z / Ctrl+Y', '되돌리기 / 다시'],
+        ['Ctrl+C / Ctrl+V', '복사 / 붙여넣기'], ['Ctrl+D', '복제'], ['← / →', '1프레임 이동'], ['Shift+← / →', '1초 이동'], ['Home / End', '처음 / 끝'],
+        ['+ / -', '타임라인 확대/축소'], ['Esc', '선택 해제']].map(([k, d]) => h('div', { class: 'key' }, h('kbd', {}, k), h('span', {}, d))))),
+  );
+}
+
+const loadedFonts = new Set();
+export async function ensureFont(f) {
+  if (loadedFonts.has(f)) return;
+  loadedFonts.add(f);
+  try { await document.fonts.load(`400 40px "${f}"`, '가A'); await document.fonts.load(`800 40px "${f}"`, '가A'); } catch {}
+  requestDraw();
+}
