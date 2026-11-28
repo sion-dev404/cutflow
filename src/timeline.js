@@ -4,27 +4,24 @@ import { seek, pause } from './engine.js';
 import { h, clamp, fmtTime, confirmBox, toast } from './ui.js';
 import { splitSel, deleteSel, duplicateSel, addMediaClip, closeGaps } from './actions.js';
 import { dropPreset } from './library.js';
+import { icon } from './icons.js';
+import { undo, redo } from './store.js';
 
-const KIND_ICON = { video: '🎬', image: '🖼️', audio: '🎵', text: 'T', sticker: '😀', shape: '◆', color: '🎨' };
+const KIND_ICON = { video: 'video', image: 'image', audio: 'audio', text: 'text', sticker: 'sticker', shape: 'shape', color: 'bg', icon: 'sticker' };
 let root, scroller, inner, ruler, rows, playhead, headW = 150;
 
 export function initTimeline(el) {
   root = el;
   const zoomInp = h('input', { type: 'range', min: 5, max: 400, value: S.zoom, class: 'zoom', title: '확대/축소', oninput: e => setZoom(+e.target.value, true) });
+  const B = (ic, title, f, cls = '') => h('button', { class: 'tbtn ' + cls, title, onclick: f }, icon(ic, 19));
   const tb = h('div', { class: 'tl-toolbar' },
-    h('button', { class: 'tbtn', title: '자르기 (S)', onclick: splitSel }, '✂️', h('span', {}, '자르기')),
-    h('button', { class: 'tbtn', title: '복제 (Ctrl+D)', onclick: duplicateSel }, '⧉', h('span', {}, '복제')),
-    h('button', { class: 'tbtn', title: '삭제 (Delete)', onclick: () => deleteSel(false) }, '🗑️', h('span', {}, '삭제')),
-    h('button', { class: 'tbtn', title: '삭제하고 빈자리 당기기 (Shift+Delete)', onclick: () => deleteSel(true) }, '⇤', h('span', {}, '당겨 삭제')),
-    h('div', { class: 'sep' }),
-    h('button', { class: 'tbtn', title: '영상 트랙 추가', onclick: () => { addTrack('visual', 'top'); commit(); } }, '＋🎬'),
-    h('button', { class: 'tbtn', title: '오디오 트랙 추가', onclick: () => { addTrack('audio'); commit(); } }, '＋🎵'),
-    h('button', { class: 'tbtn toggle' + (S.snap ? ' on' : ''), title: '자석(달라붙기)', onclick: e => { S.snap = !S.snap; e.currentTarget.classList.toggle('on', S.snap); } }, '🧲'),
+    B('undo', '되돌리기 (Ctrl+Z)', undo), B('redo', '다시 하기 (Ctrl+Y)', redo), h('div', { class: 'sep' }),
+    B('split', '자르기 (S)', splitSel), B('trash', '삭제 (Delete)', () => deleteSel(false)), B('ripple', '삭제하고 빈자리 당기기 (Shift+Delete)', () => deleteSel(true)),
+    B('copy', '복제 (Ctrl+D)', duplicateSel), h('div', { class: 'sep' }),
+    B('addVideo', '영상 트랙 추가', () => { addTrack('visual', 'top'); commit(); }), B('addAudio', '오디오 트랙 추가', () => { addTrack('audio'); commit(); }),
+    h('button', { class: 'tbtn toggle' + (S.snap ? ' on' : ''), title: '자석 (클립끼리 달라붙기)', onclick: e => { S.snap = !S.snap; e.currentTarget.classList.toggle('on', S.snap); } }, icon('magnet', 19)),
     h('div', { class: 'grow' }),
-    h('button', { class: 'tbtn', title: '축소', onclick: () => setZoom(S.zoom / 1.4) }, '－'),
-    zoomInp,
-    h('button', { class: 'tbtn', title: '확대', onclick: () => setZoom(S.zoom * 1.4) }, '＋'),
-    h('button', { class: 'tbtn', title: '전체 보기', onclick: fitZoom }, '↔'),
+    B('zoomOut', '축소', () => setZoom(S.zoom / 1.4)), zoomInp, B('zoomIn', '확대', () => setZoom(S.zoom * 1.4)), B('fit', '전체 보기', fitZoom),
   );
   scroller = h('div', { class: 'tl-scroll' });
   inner = h('div', { class: 'tl-inner' });
@@ -53,8 +50,8 @@ export function initTimeline(el) {
   scroller.addEventListener('touchend', () => (pinch = null));
 
   on('change', render); on('select', markSel); on('media', render); on('time', updatePlayhead);
-  window.addEventListener('resize', () => { headW = innerWidth < 760 ? 52 : 150; render(); });
-  headW = innerWidth < 760 ? 52 : 150;
+  window.addEventListener('resize', () => { headW = innerWidth <= 600 ? 52 : innerWidth < 1100 ? 120 : 150; render(); });
+  headW = innerWidth <= 600 ? 52 : innerWidth < 1100 ? 120 : 150;
   root.zoomInp = zoomInp;
   render();
 }
@@ -139,13 +136,13 @@ export function render() {
     });
     for (const c of P.clips.filter(c => c.track === tr.id)) lane.append(clipEl(c, tr));
     const head = h('div', { class: 'tl-head' + (tr.main ? ' main' : '') },
-      h('span', { class: 'tname', title: tr.name }, tr.kind === 'audio' ? '🎵' : tr.main ? '🎬' : '🧩', h('b', {}, tr.name)),
+      h('span', { class: 'tname', title: tr.name }, icon(tr.kind === 'audio' ? 'audio' : tr.main ? 'video' : 'media', 15), h('b', {}, tr.name)),
       h('div', { class: 'tbtns' },
-        h('button', { class: 'mini' + (tr.muted ? ' off' : ''), title: tr.muted ? '소리 켜기' : '음소거', onclick: () => { tr.muted = !tr.muted; commit(); } }, tr.muted ? '🔇' : '🔊'),
-        tr.kind === 'visual' ? h('button', { class: 'mini' + (tr.hidden ? ' off' : ''), title: tr.hidden ? '보이기' : '숨기기', onclick: () => { tr.hidden = !tr.hidden; commit(); } }, tr.hidden ? '🙈' : '👁️') : null,
-        h('button', { class: 'mini' + (tr.locked ? ' off' : ''), title: tr.locked ? '잠금 풀기' : '잠그기', onclick: () => { tr.locked = !tr.locked; commit(); } }, tr.locked ? '🔒' : '🔓'),
-        h('button', { class: 'mini', title: '빈틈 없애기', onclick: () => closeGaps(tr.id) }, '⇤'),
-        h('button', { class: 'mini', title: '트랙 삭제', onclick: () => removeTrack(tr) }, '✕'),
+        h('button', { class: 'mini' + (tr.muted ? ' off' : ''), title: tr.muted ? '소리 켜기' : '음소거', onclick: () => { tr.muted = !tr.muted; commit(); } }, icon(tr.muted ? 'mute' : 'volume', 15)),
+        tr.kind === 'visual' ? h('button', { class: 'mini' + (tr.hidden ? ' off' : ''), title: tr.hidden ? '보이기' : '숨기기', onclick: () => { tr.hidden = !tr.hidden; commit(); } }, icon(tr.hidden ? 'eyeOff' : 'eye', 15)) : null,
+        h('button', { class: 'mini' + (tr.locked ? ' off' : ''), title: tr.locked ? '잠금 풀기' : '잠그기', onclick: () => { tr.locked = !tr.locked; commit(); } }, icon(tr.locked ? 'lock' : 'unlock', 15)),
+        h('button', { class: 'mini', title: '빈틈 없애기', onclick: () => closeGaps(tr.id) }, icon('gap', 15)),
+        h('button', { class: 'mini', title: '트랙 삭제', onclick: () => removeTrack(tr) }, icon('close', 15)),
       ));
     rows.append(h('div', { class: 'tl-row ' + tr.kind + (tr.locked ? ' locked' : '') }, head, lane));
   }
@@ -166,7 +163,8 @@ async function removeTrack(tr) {
 
 function clipLabel(c) {
   if (c.kind === 'text') return c.text.content.split('\n')[0] || '텍스트';
-  if (c.kind === 'sticker') return c.sticker.emoji + ' 스티커';
+  if (c.kind === 'sticker') return c.sticker.emoji + ' 이모지';
+  if (c.kind === 'icon') return c.name || '스티커';
   if (c.kind === 'shape') return '도형';
   if (c.kind === 'color') return '배경';
   return c.name || S.media.get(c.mediaId)?.name || c.kind;
@@ -180,7 +178,7 @@ function clipEl(c, tr) {
     style: { left: c.start * S.zoom + 'px', width: Math.max(4, c.dur * S.zoom) + 'px' },
   },
     h('div', { class: 'hdl l' }), h('div', { class: 'hdl r' }),
-    h('div', { class: 'lbl' }, h('i', {}, KIND_ICON[c.kind]), clipLabel(c), c.speed !== 1 ? h('em', {}, ` ${c.speed}×`) : null),
+    h('div', { class: 'lbl' }, icon(KIND_ICON[c.kind] || 'media', 13), clipLabel(c), c.speed !== 1 ? h('em', {}, ` ${c.speed}×`) : null),
   );
   if (c.kind === 'video' && m?.thumbs) { el.style.backgroundImage = `url(${m.thumbs})`; el.classList.add('thumbs'); }
   if (c.kind === 'image' && m?.thumbs) { el.style.backgroundImage = `url(${m.thumbs})`; el.classList.add('thumbs'); }
@@ -217,7 +215,7 @@ function clipDown(e, c, el) {
   e.stopPropagation();
   const tr = trackById(c.track);
   select(c.id);
-  if (tr?.locked) { toast('잠긴 트랙이에요. 🔒을 눌러 잠금을 풀어 주세요.'); return; }
+  if (tr?.locked) { toast('잠긴 트랙이에요. 자물쇠를 눌러 잠금을 풀어 주세요.'); return; }
   const mode = e.target.classList.contains('hdl') ? (e.target.classList.contains('l') ? 'trimL' : 'trimR') : 'move';
   const x0 = e.clientX, y0 = e.clientY;
   const o = { start: c.start, dur: c.dur, in: c.in, track: c.track };

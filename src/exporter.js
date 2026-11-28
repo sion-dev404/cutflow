@@ -2,6 +2,21 @@
 import { S, projDur, emit } from './store.js';
 import { audioCtx, recordStream, setTarget, seek, play, pause, mediaReady, renderFrame, drawNow, view } from './engine.js';
 import { h, modal, toast, download, fmtTime } from './ui.js';
+import { icon } from './icons.js';
+
+// 인터넷 자료를 썼다면 출처 목록 (영상 설명란에 붙여 넣기 좋게)
+export function creditsText() {
+  const used = new Set(S.project.clips.map(c => c.mediaId).filter(Boolean));
+  const lines = [];
+  for (const id of used) { const m = S.media.get(id); if (m?.credit) lines.push(`${m.credit.title || m.name} — ${m.credit.author}, ${m.credit.license} (${m.credit.source})${m.credit.url ? ' ' + m.credit.url : ''}`); }
+  return lines.join('\n');
+}
+function creditsBox() {
+  const t = creditsText(); if (!t) return null;
+  const ta = h('textarea', { class: 'inp credits-box', readonly: true }, t);
+  return h('div', {}, h('div', { class: 'rl-block' }, '사용한 인터넷 자료 출처'), h('p', { class: 'muted small' }, 'CC BY·CC BY-SA 자료는 영상 설명란 등에 출처를 적어야 해요. 아래 내용을 그대로 붙여 넣으세요.'), ta,
+    h('button', { class: 'btn sm', onclick: () => { navigator.clipboard?.writeText(t).then(() => toast('출처를 복사했어요'), () => { ta.select(); }); } }, '출처 복사'));
+}
 
 function formats() {
   const out = [];
@@ -37,7 +52,8 @@ export function openExport() {
         h('div', { class: 'rl-block' }, '초당 프레임'),
         h('div', { class: 'chips' }, [24, 30, 60].map(v => h('button', { class: 'chip' + (fps === v ? ' on' : ''), onclick: () => { fps = v; draw(); } }, v + 'fps')))),
       h('p', { class: 'muted small' }, `길이 ${fmtTime(dur)} — 내보내기는 영상 길이만큼 시간이 걸려요. 끝날 때까지 이 탭을 열어 두세요.`),
-      h('button', { class: 'btn ghost', onclick: () => { snapshot(); } }, '🖼️ 지금 화면을 사진(PNG)으로 저장'),
+      h('button', { class: 'btn', onclick: () => { snapshot(); } }, icon('image', 18), '지금 화면을 사진(PNG)으로 저장'),
+      creditsBox(),
     );
   };
   draw();
@@ -132,7 +148,7 @@ async function run(f, q, fps) {
     const blob = new Blob(chunks, { type: (rec.mimeType || f.mime).split(';')[0] });
     const name = `${P.name || '동영상'}.${f.ext}`;
     download(blob, name);
-    modal({ title: '완성! 🎉', body: h('div', {}, h('p', {}, `"${name}" 파일을 저장했어요 (${(blob.size / 1048576).toFixed(1)}MB).`),
+    modal({ title: '내보내기 완료', body: h('div', {}, h('p', {}, `"${name}" 파일을 저장했어요 (${(blob.size / 1048576).toFixed(1)}MB).`),
       f.audioOnly ? h('audio', { controls: true, src: URL.createObjectURL(blob), style: { width: '100%' } }) : h('video', { controls: true, playsinline: true, src: URL.createObjectURL(blob), class: 'result-video' }),
       h('p', { class: 'muted small' }, '휴대폰에서는 다운로드 폴더나 파일 앱에서 찾을 수 있어요.')),
       actions: [{ label: '다시 저장', onClick: () => { download(blob, name); return false; } }, { label: '확인', primary: true }] });

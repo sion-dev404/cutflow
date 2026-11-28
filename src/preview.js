@@ -14,6 +14,7 @@ export function initPreview(stage) {
   view.overlay = drawOverlay;
   new ResizeObserver(fit).observe(wrap);
   on('resize', fit);
+  on('select', requestDraw);
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('dblclick', () => { if (clipById(S.sel)?.kind === 'text') emit('focusInspector'); });
   fit();
@@ -43,7 +44,7 @@ function local(b, p) {
   const a = -b.rot * Math.PI / 180, dx = p.x - b.cx, dy = p.y - b.cy;
   return { x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) };
 }
-function handleSize() { return 14 / (canvas.getBoundingClientRect().width / S.project.w); }
+function handleSize() { return (matchMedia('(pointer: coarse)').matches ? 24 : 14) / (canvas.getBoundingClientRect().width / S.project.w); }
 
 function hit(p) {
   const hs = handleSize();
@@ -52,7 +53,8 @@ function hit(p) {
     const l = local(sel, p);
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
     for (const [sx, sy] of corners) if (Math.abs(l.x - sx * sel.w / 2) < hs && Math.abs(l.y - sy * sel.h / 2) < hs) return { b: sel, mode: 'scale' };
-    if (Math.abs(l.x) < hs && Math.abs(l.y - (-sel.h / 2 - hs * 2.6)) < hs) return { b: sel, mode: 'rotate' };
+    const ry = -sel.h / 2 - 26 / (canvas.getBoundingClientRect().width / S.project.w);
+    if (Math.abs(l.x) < hs && Math.abs(l.y - ry) < hs) return { b: sel, mode: 'rotate' };
   }
   for (let i = boxes.length - 1; i >= 0; i--) {
     const b = boxes[i];
@@ -123,7 +125,7 @@ function drawOverlay(ctx) {
   }
   const b = boxes.find(x => x.id === S.sel);
   if (b && !S.playing) {
-    const hs = handleSize() * 0.55;
+    const hs = 6.5 / (canvas.getBoundingClientRect().width / S.project.w);
     ctx.save();
     ctx.translate(b.cx, b.cy); ctx.rotate(b.rot * Math.PI / 180);
     ctx.strokeStyle = '#8b6cff'; ctx.lineWidth = 2 / K * (devicePixelRatio > 1 ? 1.5 : 1);
@@ -132,7 +134,7 @@ function drawOverlay(ctx) {
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       ctx.beginPath(); ctx.rect(sx * b.w / 2 - hs, sy * b.h / 2 - hs, hs * 2, hs * 2); ctx.fill(); ctx.stroke();
     }
-    const ry = -b.h / 2 - handleSize() * 2.6;
+    const ry = -b.h / 2 - 26 / (canvas.getBoundingClientRect().width / S.project.w);
     ctx.beginPath(); ctx.moveTo(0, -b.h / 2); ctx.lineTo(0, ry); ctx.stroke();
     ctx.beginPath(); ctx.arc(0, ry, hs * 1.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();

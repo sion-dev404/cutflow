@@ -1,4 +1,5 @@
 // 작은 DOM 도우미들
+import { icon } from './icons.js';
 export function h(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -40,7 +41,7 @@ export function toast(msg, ms = 2400) {
 export function modal({ title, body, actions = [], wide = false, onClose }) {
   const close = () => { wrap.remove(); onClose?.(); };
   const box = h('div', { class: 'modal' + (wide ? ' wide' : '') },
-    h('div', { class: 'modal-head' }, h('h3', {}, title), h('button', { class: 'icon-btn', title: '닫기', onclick: close }, '✕')),
+    h('div', { class: 'modal-head' }, h('h3', {}, title), h('button', { class: 'icon-btn', title: '닫기', onclick: close }, icon('close', 18))),
     h('div', { class: 'modal-body' }, body),
     actions.length ? h('div', { class: 'modal-foot' }, actions.map(a =>
       h('button', { class: 'btn ' + (a.primary ? 'primary' : ''), onclick: () => { if (a.onClick?.() !== false) close(); } }, a.label))) : null);

@@ -1,21 +1,30 @@
-// 왼쪽 자료실: 미디어, 녹화, 텍스트, 스티커, 도형, 배경, 오디오
+// 왼쪽 자료실: 내 미디어, 녹화, 템플릿, 동영상, 사진, 음악·효과음, 텍스트, 스티커, 그래픽, 배경
 import { S, on, emit, commit } from './store.js';
 import { h, toast, fmtTime, confirmBox } from './ui.js';
 import { importFiles, deleteMedia, addBlob, canRecord, startRecording } from './media.js';
 import { addMediaClip, addElement } from './actions.js';
 import { SFX, BGM, makeSfx, makeBgm } from './sounds.js';
 import { FONT_STACK, shapePath } from './engine.js';
+import { icon } from './icons.js';
+import { renderStock } from './stock.js';
+import { TEMPLATES, applyTemplate, drawTemplate } from './templates.js';
+import { ensureFont } from './inspector.js';
 
 export const FONTS = [
-  ['Noto Sans KR', '본고딕'], ['Black Han Sans', '검은고딕'], ['Do Hyeon', '도현'], ['Jua', '주아'],
-  ['Gowun Dodum', '고운돋움'], ['Nanum Myeongjo', '나눔명조'], ['Nanum Pen Script', '나눔손글씨 펜'],
-  ['Nanum Brush Script', '나눔손글씨 붓'], ['Gaegu', '개구'], ['Sunflower', '해바라기'], ['Yeon Sung', '연성'],
-  ['Gamja Flower', '감자꽃'], ['Hi Melody', '하이멜로디'], ['Dongle', '동글'], ['Gugi', '구기'],
-  ['East Sea Dokdo', '동해 독도'], ['Song Myung', '송명'], ['Stylish', '스타일리시'], ['Poor Story', '푸어스토리'],
-  ['IBM Plex Sans KR', 'IBM 플렉스'], ['Bagel Fat One', '베이글'], ['Orbit', '오르빗'],
-  ['Montserrat', 'Montserrat'], ['Bebas Neue', 'Bebas Neue'], ['Pacifico', 'Pacifico'], ['Lobster', 'Lobster'],
-  ['Permanent Marker', 'Permanent Marker'], ['Press Start 2P', 'Press Start 2P'], ['Playfair Display', 'Playfair'], ['Oswald', 'Oswald'],
+  ['Noto Sans KR', '본고딕'], ['Nanum Gothic', '나눔고딕'], ['Gothic A1', '고딕 A1'], ['IBM Plex Sans KR', 'IBM 플렉스'], ['Black Han Sans', '검은고딕'],
+  ['Do Hyeon', '도현'], ['Jua', '주아'], ['Gowun Dodum', '고운돋움'], ['Gowun Batang', '고운바탕'], ['Nanum Myeongjo', '나눔명조'], ['Hahmlet', '함렛'],
+  ['Song Myung', '송명'], ['Nanum Pen Script', '나눔손글씨 펜'], ['Nanum Brush Script', '나눔손글씨 붓'], ['Gaegu', '개구'], ['Sunflower', '해바라기'],
+  ['Yeon Sung', '연성'], ['Gamja Flower', '감자꽃'], ['Hi Melody', '하이멜로디'], ['Dongle', '동글'], ['Gugi', '구기'], ['East Sea Dokdo', '동해 독도'],
+  ['Dokdo', '독도'], ['Stylish', '스타일리시'], ['Poor Story', '푸어스토리'], ['Cute Font', '귀여운 글꼴'], ['Kirang Haerang', '기랑해랑'], ['Single Day', '싱글데이'],
+  ['Black And White Picture', '흑백사진'], ['Bagel Fat One', '베이글'], ['Orbit', '오르빗'], ['Diphylleia', '디필레이아'], ['Gasoek One', '가석'], ['Moirai One', '모이라이'],
+  ['Nanum Gothic Coding', '나눔고딕 코딩'],
+  ['Montserrat', 'Montserrat'], ['Poppins', 'Poppins'], ['Inter', 'Inter'], ['Raleway', 'Raleway'], ['Oswald', 'Oswald'], ['Bebas Neue', 'Bebas Neue'],
+  ['Anton', 'Anton'], ['Archivo Black', 'Archivo Black'], ['Playfair Display', 'Playfair'], ['Abril Fatface', 'Abril Fatface'], ['Roboto Slab', 'Roboto Slab'],
+  ['Pacifico', 'Pacifico'], ['Lobster', 'Lobster'], ['Dancing Script', 'Dancing Script'], ['Caveat', 'Caveat'], ['Satisfy', 'Satisfy'], ['Permanent Marker', 'Permanent Marker'],
+  ['Righteous', 'Righteous'], ['Bungee', 'Bungee'], ['Bangers', 'Bangers'], ['Luckiest Guy', 'Luckiest Guy'], ['Shrikhand', 'Shrikhand'], ['Monoton', 'Monoton'],
+  ['Press Start 2P', 'Press Start 2P'], ['Rubik Mono One', 'Rubik Mono One'], ['Comfortaa', 'Comfortaa'],
 ];
+export const FONT_WEIGHTS = ['Noto Sans KR', 'IBM Plex Sans KR', 'Montserrat', 'Playfair Display', 'Oswald', 'Gowun Dodum', 'Nanum Myeongjo', 'Orbit', 'Poppins', 'Inter', 'Raleway', 'Nanum Gothic', 'Gothic A1', 'Hahmlet'];
 
 export const TEXT_PRESETS = [
   { name: '큰 제목', t: { content: '큰 제목', size: 150, font: 'Black Han Sans', bold: false }, animIn: 'pop' },
@@ -42,6 +51,22 @@ export const TEXT_PRESETS = [
   { name: '깔끔 영문', t: { content: 'Hello World', size: 110, font: 'Montserrat' }, animIn: 'riseFade' },
   { name: '귀여운 글씨', t: { content: '꺄아~ 귀여워', size: 100, font: 'Gamja Flower', bold: false, color: '#ffd1e8', stroke: 5, strokeColor: '#c2185b' }, loop: 'swing' },
   { name: '외곽선만', t: { content: 'OUTLINE', size: 150, font: 'Bebas Neue', bold: false, color: 'rgba(0,0,0,0)', stroke: 3, strokeColor: '#ffffff' }, animIn: 'fade' },
+  { name: '포스터 제목', t: { content: 'SUMMER', size: 220, font: 'Anton', spacing: 10 }, animIn: 'zoomOut' },
+  { name: '만화 효과', t: { content: 'POW!', size: 200, font: 'Bangers', bold: false, color: '#ffde00', stroke: 12, strokeColor: '#c40000' }, animIn: 'pop', loop: 'shake' },
+  { name: '우아한 필기', t: { content: 'Thank you', size: 150, font: 'Dancing Script', bold: false }, animIn: 'wipeL', animInDur: 1.2 },
+  { name: '메모 손글씨', t: { content: '잊지 말기!', size: 110, font: 'Caveat', bold: false, color: '#1d1c24', bg: true, bgColor: '#fff27a', bgAlpha: 1, bgPad: 30, bgRadius: 6 }, rot: -4, animIn: 'pop' },
+  { name: '레트로 네온', t: { content: 'OPEN', size: 180, font: 'Monoton', bold: false, color: '#5cf2ff', shadow: 40, shadowColor: '#00b3ff' }, loop: 'blink' },
+  { name: '굵은 블록', t: { content: 'BIG NEWS', size: 140, font: 'Archivo Black', bold: false, bg: true, bgColor: '#5b3fe4', bgAlpha: 1, bgPad: 30, bgRadius: 0 }, animIn: 'wipeL' },
+  { name: '고딕 자막', t: { content: '깔끔한 자막입니다', size: 56, font: 'Gothic A1', stroke: 5, strokeColor: '#000000' }, y: 0.88, dur: 3 },
+  { name: '명조 타이틀', t: { content: '그해 여름', size: 140, font: 'Hahmlet', bold: false, spacing: 12 }, animIn: 'blur', animInDur: 1.5 },
+  { name: '귀여운 동글', t: { content: '오늘도 화이팅', size: 120, font: 'Cute Font', bold: false, color: '#ff7aa8', stroke: 6, strokeColor: '#ffffff' }, loop: 'float' },
+  { name: '라운드 버튼', t: { content: '자세히 보기 >', size: 54, font: 'Poppins', bg: true, bgColor: '#ffffff', bgAlpha: 1, color: '#1d1c24', bgPad: 26, bgRadius: 60 }, animIn: 'riseFade', loop: 'pulse' },
+  { name: '아케이드', t: { content: 'HIGH SCORE', size: 90, font: 'Bungee', bold: false, color: '#ffcc00', stroke: 6, strokeColor: '#5a1fff' }, animIn: 'bounce', animInDur: 1 },
+  { name: '빈티지 필기', t: { content: 'Since 2026', size: 120, font: 'Satisfy', bold: false, color: '#f5e6c8', shadow: 10 }, animIn: 'fade', animInDur: 1.2 },
+  { name: '세로 강조', t: { content: '진짜\n중요한\n이야기', size: 120, font: 'Gasoek One', bold: false, lineH: 1.1, color: '#ffffff', stroke: 4 }, animIn: 'slideU' },
+  { name: '코드 글씨', t: { content: 'console.log("hi")', size: 64, font: 'Nanum Gothic Coding', color: '#7CFC9A', bg: true, bgColor: '#0d1117', bgAlpha: 1, bgPad: 24, bgRadius: 12, anim: 'typewriter' } },
+  { name: '팝 아트', t: { content: 'WOW', size: 240, font: 'Luckiest Guy', bold: false, color: '#ff4fa3', stroke: 14, strokeColor: '#1d1c24', anim: 'jelly' }, animIn: 'pop' },
+  { name: '미니멀 영문', t: { content: 'minimal', size: 120, font: 'Comfortaa', bold: false, spacing: 16 }, animIn: 'riseFade' },
 ];
 
 const EMOJI = {
@@ -54,12 +79,6 @@ const EMOJI = {
   '국기·표시': '🇰🇷🇺🇸🇯🇵🇨🇳🇬🇧🇫🇷🇩🇪🇮🇹🇪🇸🇨🇦🇧🇷🇻🇳🇹🇭🏁🚩🏳️‍🌈➡️⬅️⬆️⬇️↗️↘️↙️↖️🔄🔁▶️⏸️⏹️⏺️⏭️⏮️🔊🔇📢📣🔔🔕',
 };
 
-export const SHAPES = [
-  ['rect', '사각형'], ['round', '둥근 사각'], ['circle', '원'], ['ring', '고리'], ['triangle', '삼각형'], ['diamond', '마름모'],
-  ['hexagon', '육각형'], ['star', '별'], ['heart', '하트'], ['arrow', '화살표'], ['line', '선'], ['bubble', '말풍선'],
-  ['plus', '더하기'], ['frame', '테두리'], ['progress', '진행 막대'],
-];
-
 const SOLIDS = ['#000000', '#ffffff', '#1f2937', '#ef4444', '#f97316', '#facc15', '#22c55e', '#14b8a6', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#fde2e4', '#e2f0cb', '#cde7f0', '#fff1c1'];
 const GRADS = [
   ['#7c5cff', '#22d3ee'], ['#ff6a88', '#ff99ac'], ['#f6d365', '#fda085'], ['#43e97b', '#38f9d7'], ['#4facfe', '#00f2fe'], ['#fa709a', '#fee140'],
@@ -67,10 +86,18 @@ const GRADS = [
   ['#ff512f', '#dd2476'], ['#1d976c', '#93f9b9'], ['#141e30', '#243b55'], ['#f7971e', '#ffd200'],
 ];
 
-let panel, activeTab = 'media';
+export const SHAPES = [
+  ['rect', '사각형'], ['round', '둥근 사각'], ['circle', '원'], ['ring', '고리'], ['triangle', '삼각형'], ['diamond', '마름모'],
+  ['hexagon', '육각형'], ['star', '별'], ['heart', '하트'], ['arrow', '화살표'], ['line', '선'], ['bubble', '말풍선'],
+  ['plus', '더하기'], ['frame', '테두리'], ['progress', '진행 막대'],
+];
+
+let panel, activeTab = 'media', collapsed = false;
+const sub = { audio: 'basic', sticker: 'online', graphic: 'icon' };
 const TABS = [
-  ['media', '📁', '내 미디어'], ['record', '⏺️', '녹화'], ['text', 'T', '텍스트'], ['sticker', '😀', '스티커'],
-  ['shape', '◆', '도형'], ['bg', '🎨', '배경'], ['audio', '🎵', '오디오'],
+  ['media', 'media', '내 미디어'], ['record', 'record', '녹화'], ['template', 'sidebar', '템플릿'], ['video', 'video', '동영상'],
+  ['photo', 'image', '사진'], ['audio', 'audio', '음악·효과음'], ['text', 'text', '텍스트'], ['sticker', 'sticker', '스티커'],
+  ['graphic', 'shape', '그래픽'], ['bg', 'bg', '배경'],
 ];
 export const LIB_TABS = TABS;
 
@@ -78,11 +105,15 @@ export function initLibrary(rail, body) {
   panel = body;
   rail.innerHTML = '';
   for (const [id, ic, label] of TABS) {
-    rail.append(h('button', { class: 'rail-btn' + (id === activeTab ? ' on' : ''), 'data-tab': id, onclick: () => showTab(id) }, h('i', {}, ic), h('span', {}, label)));
+    rail.append(h('button', { class: 'rail-btn' + (id === activeTab ? ' on' : ''), 'data-tab': id, title: label, onclick: () => {
+      if (id === activeTab && !document.body.classList.contains('lib-closed') && innerWidth > 600) { setCollapsed(true); return; }
+      setCollapsed(false); showTab(id);
+    } }, icon(ic, 22), h('span', {}, label)));
   }
   on('media', () => activeTab === 'media' && renderTab());
   renderTab();
 }
+export function setCollapsed(v) { collapsed = v; document.body.classList.toggle('lib-closed', v); emit('layout'); }
 export function showTab(id) {
   activeTab = id;
   document.querySelectorAll('.rail-btn').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
@@ -105,6 +136,7 @@ export function dropPreset(d, opt) {
 
 function addText(p, opt) {
   const { t, name, ...rest } = p;
+  ensureFont(t.font || 'Noto Sans KR');
   return addElement('text', { text: t, dur: 4, ...rest }, opt);
 }
 function addShape(type, opt) {
@@ -119,21 +151,28 @@ function addShape(type, opt) {
 }
 
 function section(title, ...kids) { return h('div', { class: 'lib-sec' }, title ? h('h4', {}, title) : null, ...kids); }
+function seg(key, opts) {
+  return h('div', { class: 'seg' }, opts.map(([v, t]) => h('button', { class: sub[key] === v ? 'on' : '', onclick: () => { sub[key] = v; renderTab(); } }, t)));
+}
 
 function renderTab() {
   if (!panel) return;
   panel.innerHTML = '';
-  panel.append(h('div', { class: 'lib-title' }, TABS.find(t => t[0] === activeTab)[2]));
-  ({ media: tabMedia, record: tabRecord, text: tabText, sticker: tabSticker, shape: tabShape, bg: tabBg, audio: tabAudio })[activeTab]();
+  panel.append(h('div', { class: 'lib-title' }, h('span', {}, TABS.find(t => t[0] === activeTab)[2]),
+    h('button', { class: 'icon-btn sm lib-hide', title: '패널 접기', onclick: () => setCollapsed(true) }, icon('close', 18))));
+  ({
+    media: tabMedia, record: tabRecord, template: tabTemplate, video: () => renderStock(panel, 'video'), photo: () => renderStock(panel, 'photo'),
+    audio: tabAudio, text: tabText, sticker: tabSticker, graphic: tabGraphic, bg: tabBg,
+  })[activeTab]();
 }
 
 function tabMedia() {
   const inp = h('input', { type: 'file', multiple: true, accept: 'video/*,image/*,audio/*', style: { display: 'none' }, onchange: async e => { const ms = await importFiles(e.target.files); e.target.value = ''; if (ms.length === 1) addMediaClip(ms[0]); } });
-  panel.append(inp, h('button', { class: 'btn primary big', onclick: () => inp.click() }, '＋ 미디어 가져오기'),
-    h('p', { class: 'muted small' }, '영상·사진·음악 파일을 고르거나 화면에 끌어다 놓으세요. 파일은 이 기기 안에만 저장돼요.'));
+  panel.append(inp, h('button', { class: 'btn primary big', onclick: () => inp.click() }, icon('upload', 18), '미디어 가져오기'),
+    h('p', { class: 'muted small' }, '내 영상·사진·음악을 고르거나 화면으로 끌어다 놓으세요.'));
   const missing = missingMedia().filter(([, i]) => i.kind !== 'sfx' && i.kind !== 'bgm');
   if (missing.length) {
-    const box = h('div', { class: 'missing-box' }, h('b', {}, `⚠️ 원본 파일 ${missing.length}개가 이 기기에 없어요`),
+    const box = h('div', { class: 'missing-box' }, h('b', {}, icon('warn', 16), ` 원본 파일 ${missing.length}개가 이 기기에 없어요`),
       h('p', { class: 'muted small' }, '다른 기기에서 만든 프로젝트예요. 같은 파일을 골라 주면 다시 연결돼요.'));
     for (const [id, info] of missing) {
       const pick = h('input', { type: 'file', accept: info.type + '/*', style: { display: 'none' }, onchange: async e => {
@@ -141,28 +180,28 @@ function tabMedia() {
         const m = await addBlob(f, info.name, info.type, { id });
         if (m) { toast(`"${info.name}" 다시 연결했어요`); commit(); }
       } });
-      box.append(h('div', { class: 'missing-row' }, pick, h('span', {}, (info.type === 'video' ? '🎬 ' : info.type === 'audio' ? '🎵 ' : '🖼️ ') + info.name),
+      box.append(h('div', { class: 'missing-row' }, pick, h('span', {}, icon(info.type === 'audio' ? 'audio' : info.type === 'image' ? 'image' : 'video', 15), ' ', info.name),
         h('button', { class: 'btn sm', onclick: () => pick.click() }, '파일 연결')));
     }
     panel.append(box);
   }
   const items = [...S.media.values()].filter(m => m.kind !== 'sfx' && m.kind !== 'bgm').sort((a, b) => b.added - a.added);
-  if (!items.length) { panel.append(h('div', { class: 'empty-box' }, '🎞️', h('p', {}, '아직 가져온 미디어가 없어요'))); return; }
+  if (!items.length) { panel.append(h('div', { class: 'empty-box' }, icon('media', 30), h('p', {}, '아직 추가한 미디어가 없어요'))); return; }
   const grid = h('div', { class: 'media-grid' });
   for (const m of items) {
-    const card = drag(h('div', { class: 'media-card', title: m.name },
-      h('div', { class: 'mthumb', style: m.poster ? { backgroundImage: `url(${m.poster})` } : {} }, m.type === 'audio' ? '🎵' : '',
-        h('span', { class: 'mdur' }, m.type === 'image' ? '사진' : fmtTime(m.duration, false))),
+    const card = drag(h('div', { class: 'media-card', title: m.name + (m.credit ? `\n${m.credit.author} · ${m.credit.license}` : '') },
+      h('div', { class: 'mthumb', style: m.poster ? { backgroundImage: `url("${m.poster}")` } : {} }, m.type === 'audio' ? icon('audio', 26) : null,
+        h('span', { class: 'mdur' }, m.type === 'image' ? '사진' : fmtTime(m.duration, false)), m.remote ? h('span', { class: 'mweb', title: '인터넷 자료 (기기에 저장 안 함)' }, icon('cloud', 13)) : null),
       h('div', { class: 'mname' }, m.name),
       h('div', { class: 'mact' },
-        h('button', { class: 'mini add', title: '타임라인에 추가', onclick: e => { e.stopPropagation(); addMediaClip(m); } }, '＋'),
+        h('button', { class: 'mini add', title: '타임라인에 추가', onclick: e => { e.stopPropagation(); addMediaClip(m); } }, icon('plus', 15)),
         h('button', { class: 'mini', title: '삭제', onclick: async e => {
           e.stopPropagation();
           const used = S.project.clips.some(c => c.mediaId === m.id);
           if (used && !(await confirmBox('미디어 삭제', '타임라인에서 쓰는 클립도 함께 지워져요.', '삭제'))) return;
-          if (used) { S.project.clips = S.project.clips.filter(c => c.mediaId !== m.id); commit(); }
-          deleteMedia(m.id);
-        } }, '🗑️')),
+          if (used) S.project.clips = S.project.clips.filter(c => c.mediaId !== m.id);
+          await deleteMedia(m.id); commit();
+        } }, icon('trash', 15))),
     ), { type: 'media', id: m.id });
     card.addEventListener('dblclick', () => addMediaClip(m));
     grid.append(card);
@@ -172,33 +211,25 @@ function tabMedia() {
 
 let recState = null;
 function tabRecord() {
-  const opts = [
-    ['camera', '📷', '카메라 녹화', '웹캠/휴대폰 카메라로 찍어요'],
-    ['screen', '🖥️', '화면 녹화', '컴퓨터 화면을 녹화해요'],
-    ['mic', '🎙️', '목소리 녹음', '내레이션을 녹음해요'],
-  ];
+  const opts = [['camera', 'camera', '카메라 녹화', '웹캠이나 휴대폰 카메라로 찍어요'], ['screen', 'screen', '화면 녹화', '컴퓨터 화면을 녹화해요'], ['mic', 'mic', '목소리 녹음', '내레이션을 녹음해요']];
   if (recState) {
     const sec = h('b', { class: 'rec-time' }, '0:00');
     const tick = setInterval(() => { if (!document.body.contains(sec)) return clearInterval(tick); sec.textContent = fmtTime((performance.now() - recState.started) / 1000, false); }, 250);
-    const vid = recState.kind !== 'mic' ? h('video', { class: 'rec-preview', autoplay: true, muted: true, playsinline: true }) : h('div', { class: 'rec-mic' }, '🎙️');
+    const vid = recState.kind !== 'mic' ? h('video', { class: 'rec-preview', autoplay: true, muted: true, playsinline: true }) : h('div', { class: 'rec-mic' }, icon('mic', 48));
     if (vid.tagName === 'VIDEO') { vid.muted = true; vid.srcObject = recState.stream; }
     panel.append(section('', vid, h('div', { class: 'rec-row' }, h('span', { class: 'rec-dot' }), '녹화 중 ', sec),
-      h('button', { class: 'btn danger big', onclick: stopRec }, '■ 녹화 끝내기')));
+      h('button', { class: 'btn danger big', onclick: stopRec }, '녹화 끝내기')));
     return;
   }
   for (const [k, ic, t, d] of opts) {
     panel.append(h('button', { class: 'rec-card', disabled: !canRecord[k], onclick: () => beginRec(k) },
-      h('i', {}, ic), h('div', {}, h('b', {}, t), h('small', {}, canRecord[k] ? d : '이 기기/브라우저에서는 쓸 수 없어요'))));
+      h('span', { class: 'rec-ic' }, icon(ic, 24)), h('div', {}, h('b', {}, t), h('small', {}, canRecord[k] ? d : '이 기기에서는 쓸 수 없어요'))));
   }
-  panel.append(h('p', { class: 'muted small' }, '녹화가 끝나면 내 미디어에 저장되고 타임라인에 바로 들어가요.'));
+  panel.append(h('p', { class: 'muted small' }, '녹화가 끝나면 내 미디어에 들어가고 타임라인에 바로 추가돼요.'));
 }
 async function beginRec(kind) {
-  try {
-    const r = await startRecording(kind);
-    recState = { ...r, kind };
-    r.onEnded(stopRec);
-    renderTab();
-  } catch (e) { toast('녹화를 시작할 수 없어요. 권한을 허용했는지 확인해 주세요.'); console.warn(e); }
+  try { const r = await startRecording(kind); recState = { ...r, kind }; r.onEnded(stopRec); renderTab(); }
+  catch (e) { toast('녹화를 시작할 수 없어요. 권한을 허용했는지 확인해 주세요.'); console.warn(e); }
 }
 async function stopRec() {
   if (!recState) return;
@@ -210,31 +241,47 @@ async function stopRec() {
   if (m) { addMediaClip(m); toast('녹화본을 추가했어요'); }
 }
 
+function tabTemplate() {
+  panel.append(h('p', { class: 'muted small' }, '누르면 지금 재생 위치에 들어가요. 글자와 색은 마음대로 바꾸세요.'));
+  const g = h('div', { class: 'tpl-grid' });
+  const P = S.project;
+  for (const tp of TEMPLATES) {
+    const cv = h('canvas', { width: 240, height: Math.round(240 * P.h / P.w) });
+    g.append(h('button', { class: 'tpl-card', onclick: () => applyTemplate(tp) }, h('div', { class: 'tpl-thumb' }, cv), h('small', {}, tp.name)));
+    drawTemplate(cv, tp);
+    setTimeout(() => drawTemplate(cv, tp), 900);
+    setTimeout(() => drawTemplate(cv, tp), 2500);
+  }
+  panel.append(g);
+}
+
 function tabText() {
   const grid = h('div', { class: 'preset-grid' });
   TEXT_PRESETS.forEach((p, i) => {
     const t = p.t;
     const st = {
       fontFamily: FONT_STACK(t.font || 'Noto Sans KR'), fontWeight: t.bold === false ? 400 : 800,
-      color: t.color && !t.color.includes('rgba(0,0,0,0)') ? t.color : '#fff', fontStyle: t.italic ? 'italic' : 'normal',
-      background: t.bg ? t.bgColor || '#000' : 'transparent', borderRadius: t.bg ? '12px' : 0, padding: t.bg ? '2px 8px' : 0,
-      WebkitTextStroke: t.stroke ? `1px ${t.strokeColor || '#000'}` : '', textShadow: t.shadow ? `0 0 8px ${t.shadowColor || '#000'}` : '',
+      color: t.color && !t.color.includes('rgba(0,0,0,0)') ? t.color : '#ffffff', fontStyle: t.italic ? 'italic' : 'normal',
+      background: t.bg ? t.bgColor || '#000' : 'transparent', borderRadius: t.bg ? '10px' : 0, padding: t.bg ? '2px 8px' : 0,
+      WebkitTextStroke: t.stroke ? `1px ${t.strokeColor || '#000'}` : '', textShadow: t.shadow ? `0 0 6px ${t.shadowColor || '#000'}` : '',
     };
     grid.append(drag(h('button', { class: 'preset-card', onclick: () => addText(p) },
-      h('div', { class: 'pv', style: st }, t.content.split('\n')[0].slice(0, 12)), h('small', {}, p.name)), { type: 'text', i }));
+      h('div', { class: 'pv' }, h('span', { style: st }, t.content.split('\n')[0].slice(0, 12))), h('small', {}, p.name)), { type: 'text', i }));
   });
-  panel.append(h('button', { class: 'btn primary big', onclick: () => addText({ t: {} }) }, '＋ 기본 텍스트 추가'), section('텍스트 스타일', grid));
+  panel.append(h('button', { class: 'btn primary big', onclick: () => addText({ t: {} }) }, icon('plus', 18), '텍스트 추가'), section('텍스트 스타일', grid));
 }
 
 function tabSticker() {
-  const search = h('input', { class: 'inp', placeholder: '이모지를 직접 붙여넣어도 돼요 (예: 🐣)', onkeydown: e => {
+  panel.append(seg('sticker', [['online', '스티커 1만여 개'], ['emoji', '기본 이모지']]));
+  if (sub.sticker === 'online') return renderStock(panel, 'sticker');
+  const search = h('input', { class: 'inp', placeholder: '이모지를 붙여넣고 Enter (예: 🐣)', onkeydown: e => {
     if (e.key === 'Enter' && e.target.value.trim()) { addElement('sticker', { sticker: { emoji: e.target.value.trim() }, dur: 3, animIn: 'pop' }); e.target.value = ''; }
   } });
   panel.append(search);
   for (const [cat, str] of Object.entries(EMOJI)) {
     const g = h('div', { class: 'emoji-grid' });
-    const seg = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(str)].map(s => s.segment) : [...str];
-    for (const e of seg) {
+    const segs = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(str)].map(s => s.segment) : [...str];
+    for (const e of segs) {
       if (!e.trim() || e === '️') continue;
       g.append(drag(h('button', { class: 'emoji', onclick: () => addElement('sticker', { sticker: { emoji: e }, dur: 3, animIn: 'pop' }) }, e), { type: 'sticker', emoji: e }));
     }
@@ -242,19 +289,19 @@ function tabSticker() {
   }
 }
 
-function tabShape() {
+function tabGraphic() {
+  panel.append(seg('graphic', [['icon', '아이콘 4만여 개'], ['shape', '도형']]));
+  if (sub.graphic === 'icon') return renderStock(panel, 'icon');
   const g = h('div', { class: 'shape-grid' });
   for (const [type, name] of SHAPES) {
     const cv = h('canvas', { width: 80, height: 60 });
     const x = cv.getContext('2d');
-    {
-      x.translate(40, 30);
-      shapePath(x, type, type === 'line' || type === 'progress' ? 64 : 48, type === 'line' ? 20 : type === 'progress' ? 12 : 44, 0.6, 1);
-      x.fillStyle = '#a78bfa'; x.fill('evenodd');
-    }
+    x.translate(40, 30);
+    shapePath(x, type, type === 'line' || type === 'progress' ? 64 : 48, type === 'line' ? 20 : type === 'progress' ? 12 : 44, 0.6, 1);
+    x.fillStyle = '#5b3fe4'; x.fill('evenodd');
     g.append(drag(h('button', { class: 'shape-card', onclick: () => addShape(type) }, cv, h('small', {}, name)), { type: 'shape', shape: type }));
   }
-  panel.append(section('도형·장식', g), h('p', { class: 'muted small' }, '진행 막대는 클립 길이에 맞춰 차오르는 애니메이션이 들어가요.'));
+  panel.append(g, h('p', { class: 'muted small' }, '진행 막대는 클립 길이에 맞춰 차오르는 애니메이션이 들어가요.'));
 }
 
 function tabBg() {
@@ -274,30 +321,36 @@ function tabBg() {
     g3.append(drag(h('button', { class: 'swatch anim', style: { background: `linear-gradient(90deg,${a},${b},${a})` }, onclick: () => addElement('color', { bg }) }), { type: 'bg', bg }));
   });
   panel.append(section('단색', g1), section('그라데이션', g2), section('움직이는 배경', g3),
-    h('p', { class: 'muted small' }, '배경은 맨 아래 트랙에 들어가요. 사진·영상이 화면을 다 채우지 않을 때 빈 곳을 채워 줘요.'));
+    h('p', { class: 'muted small' }, '사진 배경은 "사진" 탭에서 찾아 넣고 맨 아래 트랙으로 옮기면 돼요.'));
 }
 
 const audioCache = new Map();
 function tabAudio() {
-  const g = h('div', { class: 'sfx-grid' });
-  for (const s of SFX) {
-    const play = h('button', { class: 'mini', title: '미리 듣기', onclick: e => { e.stopPropagation(); preview('sfx:' + s.id, () => makeSfx(s)); } }, '▶');
-    g.append(h('div', { class: 'sfx-card', onclick: () => addGen('sfx', s, () => makeSfx(s)) }, h('i', {}, s.icon), h('span', {}, s.name), play));
-  }
-  const g2 = h('div', { class: 'bgm-list' });
-  for (const b of BGM) {
-    const play = h('button', { class: 'mini', title: '미리 듣기', onclick: e => { e.stopPropagation(); preview('bgm:' + b.id, () => makeBgm(b, 30)); } }, '▶');
-    g2.append(h('div', { class: 'bgm-card', onclick: () => addGen('bgm', b, () => makeBgm(b, 30)) }, h('i', {}, b.icon), h('div', {}, h('b', {}, b.name), h('small', {}, b.desc + ' · 30초')), play));
-  }
-  panel.append(section('배경 음악 (무료·저작권 없음)', g2), section('효과음', g),
-    h('p', { class: 'muted small' }, '모든 소리는 이 기기에서 직접 만들어지므로 어디에 올려도 저작권 걱정이 없어요.'));
+  panel.append(seg('audio', [['basic', '기본 제공'], ['music', '음악 검색'], ['sfx', '효과음 검색']]));
+  if (sub.audio === 'music') return renderStock(panel, 'music');
+  if (sub.audio === 'sfx') return renderStock(panel, 'sfx');
+  const g2 = h('div', { class: 'audio-list' });
+  for (const b of BGM) g2.append(genRow('bgm', b, b.desc + ' · 30초', () => makeBgm(b, 30)));
+  const g = h('div', { class: 'audio-list' });
+  for (const s of SFX) g.append(genRow('sfx', s, '효과음', () => makeSfx(s)));
+  panel.append(section('배경 음악', g2), section('효과음', g),
+    h('p', { class: 'muted small' }, '기본 제공 소리는 이 앱이 직접 만들어 내는 거라 저작권 걱정이 없어요.'));
+}
+function genRow(kind, item, desc, make) {
+  const key = kind + ':' + item.id;
+  const pb = h('button', { class: 'icon-btn sm', title: '미리 듣기', onclick: e => { e.stopPropagation(); preview(key, make, pb); } }, icon('play', 16));
+  return h('div', { class: 'audio-row' }, pb, h('div', { class: 'ar-txt' }, h('b', {}, item.name), h('small', {}, desc)),
+    h('button', { class: 'icon-btn sm add', title: '추가', onclick: () => addGen(kind, item, make) }, icon('plus', 18)));
 }
 let previewEl = null;
-async function preview(key, make) {
+async function preview(key, make, btn) {
+  document.querySelectorAll('.audio-row .icon-btn:first-child').forEach(b => b.replaceChildren(icon('play', 16)));
   if (previewEl) { previewEl.pause(); const same = previewEl.dataset.key === key; previewEl = null; if (same) return; }
   let blob = audioCache.get(key);
-  if (!blob) { toast('소리 만드는 중…', 1000); blob = await make(); audioCache.set(key, blob); }
+  if (!blob) { blob = await make(); audioCache.set(key, blob); }
   previewEl = new Audio(URL.createObjectURL(blob)); previewEl.dataset.key = key; previewEl.play();
+  btn.replaceChildren(icon('pause', 16));
+  previewEl.onended = () => btn.replaceChildren(icon('play', 16));
 }
 export function missingMedia() {
   const info = S.project?.mediaInfo || {};
@@ -315,7 +368,6 @@ export async function restoreGenerated() {
   }
 }
 async function addGen(kind, item, make) {
-  toast(`"${item.name}" 추가하는 중…`, 1200);
   const key = kind + ':' + item.id;
   let blob = audioCache.get(key);
   if (!blob) { blob = await make(); audioCache.set(key, blob); }

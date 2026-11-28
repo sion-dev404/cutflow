@@ -152,13 +152,31 @@ export async function loadProjectMedia(pid) {
   S.media.clear();
   const recs = await db.byProject(pid);
   for (const r of recs) S.media.set(r.id, { ...r, url: URL.createObjectURL(r.blob) });
+  // 인터넷 자료는 주소만 기억하고 있다가 그대로 불러옴 (기기에 저장하지 않음)
+  for (const [id, info] of Object.entries(S.project?.mediaInfo || {})) {
+    if (info.remote && !S.media.has(id)) S.media.set(id, { ...info, id, url: info.remote, thumbs: info.poster, added: info.added || 0 });
+  }
   emit('media');
+}
+
+// 인터넷 자료 추가: 파일을 내려받지 않고 주소로 연결
+export function addRemote(rec) {
+  const P = S.project;
+  const id = rec.id || uid();
+  const m = { id, name: rec.name || '자료', type: rec.type, url: rec.url, remote: rec.url, poster: rec.poster || null, thumbs: rec.poster || null,
+    duration: rec.duration || (rec.type === 'image' ? 5 : 10), w: rec.w || 1920, h: rec.h || 1080, credit: rec.credit || null, kind: rec.kind || 'stock', added: Date.now(), wave: null };
+  S.media.set(id, m);
+  P.mediaInfo = P.mediaInfo || {};
+  P.mediaInfo[id] = { name: m.name, type: m.type, remote: m.remote, poster: m.poster, duration: m.duration, w: m.w, h: m.h, credit: m.credit, kind: m.kind, added: m.added };
+  emit('media');
+  return m;
 }
 
 export async function deleteMedia(id) {
   const m = S.media.get(id); if (!m) return;
-  URL.revokeObjectURL(m.url);
   S.media.delete(id);
+  if (m.remote) { delete S.project?.mediaInfo?.[id]; emit('media'); return; }
+  URL.revokeObjectURL(m.url);
   await db.del('media', id);
   emit('media');
 }

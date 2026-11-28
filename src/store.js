@@ -90,10 +90,11 @@ export async function saveNow() {
   const info = { ...(P.mediaInfo || {}) };
   for (const c of P.clips) {
     const m = c.mediaId && S.media.get(c.mediaId);
-    if (m) info[m.id] = { name: m.name, type: m.type, duration: m.duration, size: m.blob?.size || 0, kind: m.kind || null };
+    if (m) info[m.id] = m.remote ? { name: m.name, type: m.type, remote: m.remote, poster: m.poster, duration: m.duration, w: m.w, h: m.h, credit: m.credit, kind: m.kind, added: m.added }
+      : { name: m.name, type: m.type, duration: m.duration, size: m.blob?.size || 0, kind: m.kind || null };
   }
   const used = new Set(P.clips.map(c => c.mediaId).filter(Boolean));
-  for (const k of Object.keys(info)) if (!used.has(k)) delete info[k];
+  for (const k of Object.keys(info)) if (!used.has(k) && !info[k].remote) delete info[k];
   P.mediaInfo = info;
   const copy = JSON.parse(JSON.stringify(P));
   try { await db.put('projects', copy); emit('saved'); } catch (e) { console.warn('저장 실패', e); }
@@ -135,12 +136,13 @@ export function makeClip(kind, extra = {}) {
     x: 0.5, y: 0.5, scale: 1, rot: 0, opacity: 1, flipH: false, flipV: false,
     fit: 'contain', crop: { l: 0, t: 0, r: 0, b: 0 }, radius: 0, border: 0, borderColor: '#ffffff', shadow: 0,
     blend: 'source-over', filter: defFilter(), preset: 'none',
-    animIn: 'none', animOut: 'none', animInDur: 0.5, animOutDur: 0.5, loop: 'none', kb: 'none',
+    fx: 'none', animIn: 'none', animOut: 'none', animInDur: 0.5, animOutDur: 0.5, loop: 'none', kb: 'none',
     chroma: { on: false, color: '#00ff00', tol: 0.35 },
     name: '',
   };
   if (kind === 'text') c.text = defText();
   if (kind === 'sticker') c.sticker = { emoji: '⭐', size: 260 };
+  if (kind === 'icon') c.icon = { id: 'fluent-emoji:star', color: null, size: 360 };
   if (kind === 'shape') c.shape = { type: 'rect', fill: '#7c5cff', fill2: '#22d3ee', grad: false, stroke: '#ffffff', strokeW: 0, w: 400, h: 400 };
   if (kind === 'color') c.bg = { type: 'solid', c1: '#7c5cff', c2: '#22d3ee', angle: 45, animate: false };
   return deepMerge(c, extra);
@@ -210,7 +212,17 @@ export function placeClip(c, opt = {}) {
     const end = clipsOn(main.id).reduce((m, x) => Math.max(m, x.start + x.dur), 0);
     c.track = main.id; c.start = end; P.clips.push(c); return c;
   }
-  const order = opt.mode === 'bottom' ? [...P.tracks].reverse() : P.tracks;
+  if (opt.mode === 'bottom') {
+    // 배경은 항상 맨 아래 영상 트랙에. 비어 있지 않으면 그 아래에 새 트랙을 만듦
+    const low = [...P.tracks].reverse().find(t => t.kind === want);
+    const t = low && isFree(low.id, time, c.dur) ? low : addTrack(want, 'bottom');
+    c.track = t.id; c.start = time; P.clips.push(c); return c;
+  }
+  if (opt.mode === 'newtop') {
+    const t = addTrack(want, 'top');
+    c.track = t.id; c.start = time; P.clips.push(c); return c;
+  }
+  const order = P.tracks;
   for (const t of order) {
     if (t.kind !== want) continue;
     if (opt.mode === 'overlay' && t.main) continue;
