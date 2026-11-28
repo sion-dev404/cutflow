@@ -2,8 +2,9 @@
 
 설치 없이 브라우저에서 바로 쓰는 **무료 동영상 편집기**입니다. 컴퓨터·태블릿·휴대폰 어디서나 돌아가고, 파일은 서버로 올라가지 않고 기기 안(IndexedDB)에만 저장됩니다.
 
-👉 https://cutflow.hangul-editor-cloud.workers.dev/ (Cloudflare, 로그인·클라우드 저장)
-👉 https://sion-dev404.github.io/cutflow/ (GitHub Pages 사본, 같은 서버 사용)
+👉 **https://sion-dev404.github.io/cutflow/**
+
+(로그인·클라우드 저장 서버는 Cloudflare Workers에서 돌아가요)
 
 ## 기능
 - 여러 트랙 타임라인: 끌어서 옮기기, 양 끝 잘라내기, 자르기(S), 복제, 당겨 삭제, 자석, 확대/축소, 트랙 음소거·숨기기·잠금
