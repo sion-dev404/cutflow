@@ -17,5 +17,8 @@
     "wrangler": "^4.169.0"
   },
   "author": "sion-dev404",
-  "homepage": "https://sion-dev404.github.io/cutflow/"
+  "homepage": "https://sion-dev404.github.io/cutflow/",
+  "dependencies": {
+    "mediabunny": "^1.66.5"
+  }
 }

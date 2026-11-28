@@ -661,6 +661,10 @@ function applyReveal(ctx, rv, w, h) {
   ctx.clip();
 }
 
+// 빠른 내보내기 때 동영상 프레임을 직접 공급하는 함수 (없으면 재생용 video 요소 사용)
+let frameSource = null;
+export function setFrameSource(f) { frameSource = f; }
+export const skipTracks = new Set();
 export function renderFrame(ctx, cw, ch, t) {
   const P = S.project;
   const W = P.w, H = P.h, k = cw / W, u = Math.min(W, H) / 1080;
@@ -670,7 +674,7 @@ export function renderFrame(ctx, cw, ch, t) {
   const out = [];
   for (let ti = P.tracks.length - 1; ti >= 0; ti--) {
     const tr = P.tracks[ti];
-    if (tr.kind !== 'visual' || tr.hidden) continue;
+    if (tr.kind !== 'visual' || tr.hidden || skipTracks.has(tr.id)) continue;
     for (const c of P.clips) {
       if (c.track !== tr.id || t < c.start || t >= c.start + c.dur) continue;
       try { const b = drawClip(ctx, c, t - c.start, W, H, k, u); if (b) out.push(b); } catch (e) { console.warn(e); }
@@ -683,7 +687,10 @@ export function renderFrame(ctx, cw, ch, t) {
 
 function drawClip(ctx, c, lt, W, H, k, u) {
   let w, h, src = null, sw = 0, sh = 0;
-  if (c.kind === 'video') {
+  if (c.kind === 'video' && frameSource) {
+    const cv = frameSource(c); if (!cv) return null;
+    src = cv; sw = cv.width; sh = cv.height;
+  } else if (c.kind === 'video') {
     const p = avEl(c); if (!p) return null;
     const el = p.el; if (el.readyState < 2 || !el.videoWidth) return null;
     src = el; sw = el.videoWidth; sh = el.videoHeight;

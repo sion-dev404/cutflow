@@ -135,6 +135,16 @@ async function exportMe(req, env, me) {
   return json(req, { exportedAt: new Date().toISOString(), account: u, projects: results.map(p => ({ ...p, data: JSON.parse(p.data) })) });
 }
 
+async function transcribe(req, env, me) {
+  if (!env.AI) throw new HttpError(503, '자동 자막 기능이 아직 연결되지 않았어요.');
+  const form = await req.formData();
+  const file = form.get('audio');
+  if (!(file instanceof File)) throw new HttpError(400, '음성 파일을 선택해 주세요.');
+  if (file.size > 25 * 1024 * 1024) throw new HttpError(413, '음성 파일은 25MB 이하만 처리할 수 있어요.');
+  const result = await env.AI.run('@cf/openai/whisper', { audio: [...new Uint8Array(await file.arrayBuffer())] });
+  return json(req, { text: result.text || '', segments: result.segments || [] });
+}
+
 const validId = id => /^[A-Za-z0-9_-]{4,40}$/.test(id);
 
 async function route(req, env) {
@@ -150,6 +160,7 @@ async function route(req, env) {
   if (p === '/api/auth/login' && m === 'POST') return login(req, env);
 
   const me = await auth(req, env);
+  if (p === '/api/transcribe' && m === 'POST') return transcribe(req, env, me);
   if (p === '/api/auth/logout' && m === 'POST') {
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(me.tokenHash).run();
     return json(req, { ok: true });

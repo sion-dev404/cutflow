@@ -3,6 +3,7 @@ import { S, projDur, emit } from './store.js';
 import { audioCtx, recordStream, setTarget, seek, play, pause, mediaReady, renderFrame, drawNow, view } from './engine.js';
 import { h, modal, toast, download, fmtTime } from './ui.js';
 import { icon } from './icons.js';
+import { fastSupport, fastExport } from './fastexport.js';
 
 // 인터넷 자료를 썼다면 출처 목록 (영상 설명란에 붙여 넣기 좋게)
 export function creditsText() {
@@ -38,7 +39,7 @@ export function openExport() {
   const fm = formats();
   const short = Math.min(P.w, P.h);
   const qualities = [[480, '480p (빠름)'], [720, '720p (HD)'], [1080, '1080p (풀HD)']].filter(([q]) => q <= Math.max(short, 480));
-  let fmt = fm[0]?.id, q = 1080 <= short ? 1080 : 720, fps = 30;
+  let fmt = fm[0]?.id, q = 1080 <= short ? 1080 : 720, fps = 30, fast = false;
   const body = h('div', { class: 'export-box' });
   const draw = () => {
     body.innerHTML = '';
@@ -52,12 +53,13 @@ export function openExport() {
         h('div', { class: 'rl-block' }, '초당 프레임'),
         h('div', { class: 'chips' }, [24, 30, 60].map(v => h('button', { class: 'chip' + (fps === v ? ' on' : ''), onclick: () => { fps = v; draw(); } }, v + 'fps')))),
       h('p', { class: 'muted small' }, `길이 ${fmtTime(dur)} — 내보내기는 영상 길이만큼 시간이 걸려요. 끝날 때까지 이 탭을 열어 두세요.`),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: e => (fast = e.target.checked) }), ' 빠른 내보내기(WebCodecs, 지원 브라우저에서만)'),
       h('button', { class: 'btn', onclick: () => { snapshot(); } }, icon('image', 18), '지금 화면을 사진(PNG)으로 저장'),
       creditsBox(),
     );
   };
   draw();
-  modal({ title: '동영상 내보내기', body, actions: fm.length ? [{ label: '취소' }, { label: '내보내기 시작', primary: true, onClick: () => { run(fm.find(f => f.id === fmt), q, fps); } }] : [{ label: '닫기' }] });
+  modal({ title: '동영상 내보내기', body, actions: fm.length ? [{ label: '취소' }, { label: '내보내기 시작', primary: true, onClick: async () => { if (fast && !await fastSupport()) { toast('이 브라우저에서는 빠른 내보내기를 쓸 수 없어 기존 방식으로 저장해요.'); fast = false; } run(fm.find(f => f.id === fmt), q, fps, fast); } }] : [{ label: '닫기' }] });
 }
 
 function snapshot() {
@@ -67,9 +69,19 @@ function snapshot() {
   cv.toBlob(b => download(b, `${P.name}-${fmtTime(S.time).replace(/[:.]/g, '-')}.png`), 'image/png');
 }
 
-async function run(f, q, fps) {
+async function run(f, q, fps, fast = false) {
   const P = S.project;
   const dur = projDur();
+  if (fast && !f.audioOnly) {
+    const progress = h('div', {}, h('div', { class: 'pbar' }, h('div', { class: 'pbar-fill', style: { width: '0%' } })), h('div', { class: 'muted' }, '준비 중…'));
+    const close = modal({ title: '빠르게 내보내는 중…', body: progress, actions: [] });
+    const bar = progress.querySelector('.pbar-fill'), label = progress.lastChild;
+    try {
+      const out = await fastExport({ container: f.id, height: q, fps, onProgress: x => { bar.style.width = `${Math.round((x.p || 0) * 100)}%`; label.textContent = x.phase || '처리 중…'; } });
+      close(); download(out.blob, `${P.name || '동영상'}.${f.ext}`); toast('빠른 내보내기가 끝났어요');
+    } catch (e) { close(); if (!e.cancelled) toast(e.message || '빠른 내보내기에 실패했어요'); }
+    return;
+  }
   pause();
   audioCtx();
   const short = Math.min(P.w, P.h), sc = q / short;

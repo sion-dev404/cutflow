@@ -25,6 +25,12 @@
 - 프로젝트 편집 정보만 클라우드에 저장 — 영상 원본은 기기에 남고, 다른 기기에서는 "파일 연결"로 다시 붙임 (기본 제공 음악·효과음은 자동 복원)
 - 내 데이터 내려받기, 비밀번호 변경, 회원 탈퇴(즉시 삭제)
 - 개인정보처리방침 #/privacy, 이용약관 #/terms
+- 자동 자막: 로그인한 사용자가 직접 요청한 음성 파일만 Cloudflare Workers AI Whisper로 처리 (원본 음성은 저장하지 않음)
+- `wrangler.jsonc`의 `AI` 바인딩이 Workers AI를 연결합니다. 배포 전 Cloudflare 계정에서 Workers AI 사용 권한을 확인하세요.
+
+## 자막 파일
+- `src/subtitles.js`에서 SRT/VTT를 읽고 내보내는 변환기를 제공합니다.
+- 자동 자막 API는 로그인 후 `POST /api/transcribe`로 `audio` 파일을 보내 사용합니다.
 
 ## 개발
 ```
