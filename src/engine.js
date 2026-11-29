@@ -1,5 +1,7 @@
 // 재생 엔진: 프레임 그리기, 미디어 동기화, 오디오 그래프
-import { S, emit, trackById, projDur, isAV } from './store.js';
+import { S, emit, trackById, projDur, isAV, spanEnd, nextTransClip, transDur } from './store.js';
+import { animState, applyTransition, applyReveal } from './motion.js';
+import { drawProc } from './procedural.js';
 import { clamp } from './ui.js';
 import { iconData, loadIcons } from './iconify.js';
 
@@ -236,53 +238,6 @@ const bounce = p => {
   return n * (p -= 2.625 / d) * p + 0.984375;
 };
 
-function animState(c, lt, W, H) {
-  const r = { dx: 0, dy: 0, s: 1, sx: 1, r: 0, alpha: 1, blur: 0, reveal: null };
-  const apply = (type, p) => {
-    p = clamp(p, 0, 1); const e = ease(p);
-    switch (type) {
-      case 'fade': r.alpha *= p; break;
-      case 'slideL': r.dx += -(1 - e) * W; break;
-      case 'slideR': r.dx += (1 - e) * W; break;
-      case 'slideU': r.dy += -(1 - e) * H; break;
-      case 'slideD': r.dy += (1 - e) * H; break;
-      case 'riseFade': r.dy += (1 - e) * H * 0.08; r.alpha *= p; break;
-      case 'zoomIn': r.s *= 0.3 + 0.7 * e; r.alpha *= p; break;
-      case 'zoomOut': r.s *= 1 + (1 - e) * 0.8; r.alpha *= p; break;
-      case 'pop': r.s *= Math.max(0, back(p)); break;
-      case 'bounce': r.dy += -(1 - bounce(p)) * H * 0.6; break;
-      case 'spin': r.r += -(1 - e) * 360; r.s *= Math.max(0.01, e); break;
-      case 'flip': r.sx *= Math.max(0.01, e); break;
-      case 'blur': r.blur += (1 - p) * 40; r.alpha *= p; break;
-      case 'wipeL': case 'wipeR': case 'wipeU': case 'wipeD': case 'circle': case 'diamond':
-        r.reveal = { type, p: e }; break;
-    }
-  };
-  if (c.animIn !== 'none' && c.animInDur > 0 && lt < c.animInDur) apply(c.animIn, lt / c.animInDur);
-  if (c.animOut !== 'none' && c.animOutDur > 0 && lt > c.dur - c.animOutDur) apply(c.animOut, (c.dur - lt) / c.animOutDur);
-  const u = Math.min(W, H);
-  switch (c.loop) {
-    case 'pulse': r.s *= 1 + 0.06 * Math.sin(lt * 2 * PI); break;
-    case 'float': r.dy += Math.sin(lt * PI) * u * 0.025; break;
-    case 'spin': r.r += lt * 90; break;
-    case 'shake': r.dx += Math.sin(lt * 47) * u * 0.008; r.dy += Math.cos(lt * 39) * u * 0.006; break;
-    case 'swing': r.r += Math.sin(lt * 2 * PI * 0.6) * 10; break;
-    case 'blink': r.alpha *= 0.55 + 0.45 * Math.cos(lt * 2 * PI); break;
-    case 'heart': { const q = (lt % 1); r.s *= 1 + (q < 0.15 ? q / 0.15 : q < 0.3 ? (0.3 - q) / 0.15 : 0) * 0.12; break; }
-  }
-  if (c.kb !== 'none' && c.dur > 0) {
-    const q = clamp(lt / c.dur, 0, 1);
-    switch (c.kb) {
-      case 'zoomIn': r.s *= 1 + 0.25 * q; break;
-      case 'zoomOut': r.s *= 1.25 - 0.25 * q; break;
-      case 'panL': r.s *= 1.2; r.dx += (0.5 - q) * W * 0.16; break;
-      case 'panR': r.s *= 1.2; r.dx += (q - 0.5) * W * 0.16; break;
-      case 'panU': r.s *= 1.2; r.dy += (0.5 - q) * H * 0.16; break;
-      case 'panD': r.s *= 1.2; r.dy += (q - 0.5) * H * 0.16; break;
-    }
-  }
-  return r;
-}
 
 export function cssFilter(f, extraBlur = 0, k = 1, withBlur = true) {
   const p = [];
@@ -457,12 +412,12 @@ function pixelOps(lx, w, h, c) {
   lx.putImageData(img, 0, 0);
 }
 
-function drawSource(ctx, c, src, sw, sh, w, h, extraBlur, k, devScale, lt = 0) {
+function drawSource(ctx, c, src, sw, sh, w, h, extraBlur, k, devScale, lt = 0, pix = 0) {
   const cr = c.crop;
   const sx = sw * cr.l, sy = sh * cr.t, sW = Math.max(1, sw * (1 - cr.l - cr.r)), sH = Math.max(1, sh * (1 - cr.t - cr.b));
   const f = c.filter;
   const fx = c.fx && c.fx !== 'none' ? c.fx : null;
-  const needLayer = fx || c.chroma.on || f.temp || f.vignette || (!FILTER_OK && hasColorFilter(f));
+  const needLayer = fx || pix > 0.001 || c.chroma.on || f.temp || f.vignette || (!FILTER_OK && hasColorFilter(f));
   if (!needLayer) {
     if (FILTER_OK) ctx.filter = cssFilter(f, extraBlur, k);
     ctx.drawImage(src, sx, sy, sW, sH, -w / 2, -h / 2, w, h);
@@ -479,8 +434,8 @@ function drawSource(ctx, c, src, sw, sh, w, h, extraBlur, k, devScale, lt = 0) {
   lx.globalCompositeOperation = 'source-over';
   lx.clearRect(0, 0, lw, lh);
   if (FILTER_OK) lx.filter = cssFilter(f, 0, 1, false);
-  if (fx === 'pixelate') {
-    const q = Math.max(8, Math.round(Math.max(lw, lh) / 48));
+  if (fx === 'pixelate' || pix > 0.001) {
+    const q = pix > 0.001 ? Math.max(3, Math.round(Math.max(lw, lh) / (6 + (1 - pix) * 120))) : Math.max(8, Math.round(Math.max(lw, lh) / 48));
     const pw = Math.max(1, Math.round(lw / q)), ph = Math.max(1, Math.round(lh / q));
     if (tiny.width !== pw || tiny.height !== ph) { tiny.width = pw; tiny.height = ph; }
     tinyCtx.clearRect(0, 0, pw, ph);
@@ -647,25 +602,18 @@ function fillFor(ctx, a, b, grad, w, h, angle = 0) {
   return g;
 }
 
-function applyReveal(ctx, rv, w, h) {
-  const p = rv.p, x = -w / 2, y = -h / 2;
-  ctx.beginPath();
-  switch (rv.type) {
-    case 'wipeL': ctx.rect(x, y, w * p, h); break;
-    case 'wipeR': ctx.rect(x + w * (1 - p), y, w * p, h); break;
-    case 'wipeU': ctx.rect(x, y + h * (1 - p), w, h * p); break;
-    case 'wipeD': ctx.rect(x, y, w, h * p); break;
-    case 'circle': ctx.arc(0, 0, Math.max(0.01, p * Math.hypot(w, h) / 2), 0, PI * 2); break;
-    case 'diamond': { const d = p * (Math.abs(w) + Math.abs(h)) / 2; ctx.moveTo(0, -d); ctx.lineTo(d, 0); ctx.lineTo(0, d); ctx.lineTo(-d, 0); ctx.closePath(); break; }
-  }
-  ctx.clip();
-}
 
 // 빠른 내보내기 때 동영상 프레임을 직접 공급하는 함수 (없으면 재생용 video 요소 사용)
 let frameSource = null;
 export function setFrameSource(f) { frameSource = f; }
 export const skipTracks = new Set();
 export const flags = { hideCaps: false };
+function transOf(c, t) {
+  const lt = t - c.start;
+  if (lt >= c.dur) { const n = nextTransClip(c); return n ? { type: n.trans.type, p: (t - n.start) / transDur(n), out: true } : null; }
+  if (c.trans && c.trans.type !== 'none' && lt < transDur(c)) return { type: c.trans.type, p: lt / transDur(c), out: false };
+  return null;
+}
 export function renderFrame(ctx, cw, ch, t) {
   const P = S.project;
   const W = P.w, H = P.h, k = cw / W, u = Math.min(W, H) / 1080;
@@ -673,13 +621,16 @@ export function renderFrame(ctx, cw, ch, t) {
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
   ctx.fillStyle = P.bg; ctx.fillRect(0, 0, cw, ch);
   const out = [];
+  const byTrack = new Map();
+  for (const c of P.clips) { if (t < c.start || t >= spanEnd(c)) continue; let a = byTrack.get(c.track); if (!a) byTrack.set(c.track, (a = [])); a.push(c); }
   for (let ti = P.tracks.length - 1; ti >= 0; ti--) {
     const tr = P.tracks[ti];
     if (tr.kind !== 'visual' || tr.hidden || skipTracks.has(tr.id)) continue;
-    for (const c of P.clips) {
-      if (c.track !== tr.id || t < c.start || t >= c.start + c.dur) continue;
+    const list = byTrack.get(tr.id); if (!list) continue;
+    list.sort((a, b) => a.start - b.start);
+    for (const c of list) {
       if (flags.hideCaps && c.cap) continue;
-      try { const b = drawClip(ctx, c, t - c.start, W, H, k, u); if (b) out.push(b); } catch (e) { console.warn(e); }
+      try { const b = drawClip(ctx, c, t - c.start, W, H, k, u, t); if (b && t < c.start + c.dur) out.push(b); } catch (e) { console.warn(e); }
     }
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -687,7 +638,8 @@ export function renderFrame(ctx, cw, ch, t) {
   return out;
 }
 
-function drawClip(ctx, c, lt, W, H, k, u) {
+function drawClip(ctx, c, lt, W, H, k, u, tNow = 0) {
+  const tail = lt >= c.dur;
   let w, h, src = null, sw = 0, sh = 0;
   if (c.kind === 'video' && frameSource) {
     const cv = frameSource(c); if (!cv) return null;
@@ -719,11 +671,13 @@ function drawClip(ctx, c, lt, W, H, k, u) {
     w = h = c.sticker.size * u;
   } else if (c.kind === 'shape') {
     w = c.shape.w * u; h = c.shape.h * u;
-  } else if (c.kind === 'color') {
+  } else if (c.kind === 'color' || c.kind === 'overlay') {
     w = W; h = H;
   } else return null;
 
-  const a = animState(c, lt, W, H);
+  const a = animState(c, tail ? c.dur : lt, W, H, tail);
+  const trn = transOf(c, tNow || (c.start + lt));
+  if (trn) applyTransition(a, trn.type, trn.p, trn.out, W, H, lt);
   const cx = c.x * W + a.dx, cy = c.y * H + a.dy;
   const s = c.scale * a.s;
   const rot = c.rot + a.r;
@@ -735,11 +689,11 @@ function drawClip(ctx, c, lt, W, H, k, u) {
   ctx.globalCompositeOperation = c.blend || 'source-over';
   ctx.translate(cx, cy);
   ctx.rotate(rot * PI / 180);
-  ctx.scale(s * a.sx * (c.flipH ? -1 : 1), s * (c.flipV ? -1 : 1));
+  ctx.scale(s * a.sx * (c.flipH ? -1 : 1), s * a.sy * (c.flipV ? -1 : 1));
   if (a.reveal) applyReveal(ctx, a.reveal, w, h);
   const devScale = k * Math.abs(s);
 
-  if (src || c.kind === 'color') {
+  if (src || c.kind === 'color' || c.kind === 'overlay') {
     const rad = c.radius * u;
     if (c.shadow) {
       ctx.save();
@@ -748,8 +702,13 @@ function drawClip(ctx, c, lt, W, H, k, u) {
       ctx.restore();
     }
     if (rad > 0) { ctx.save(); ctx.beginPath(); rr(ctx, -w / 2, -h / 2, w, h, rad); ctx.clip(); }
-    if (src) drawSource(ctx, c, src, sw, sh, w, h, a.blur, k, devScale, lt);
-    else {
+    if (src) drawSource(ctx, c, src, sw, sh, w, h, a.blur, k, devScale, lt, a.pix);
+    else if (c.kind === 'overlay' || c.bg.type === 'proc') {
+      const o = c.kind === 'overlay' ? c.ov : c.bg;
+      ctx.save(); ctx.translate(-w / 2, -h / 2);
+      drawProc(ctx, o.id, w, h, lt, { color: o.color, amount: o.amount, speed: o.speed, seed: o.seed, u });
+      ctx.restore();
+    } else {
       const B = c.bg;
       let fill = B.c1;
       if (B.type === 'linear') fill = fillFor(ctx, B.c1, B.c2, true, w, h, B.angle + (B.animate ? lt * 40 : 0));
@@ -789,6 +748,7 @@ function drawClip(ctx, c, lt, W, H, k, u) {
     }
     ctx.filter = 'none';
   }
+  if (a.tint && a.tint.a > 0.005) { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = alpha * Math.min(1, a.tint.a); ctx.fillStyle = a.tint.c; ctx.fillRect(-w / 2, -h / 2, w, h); }
   ctx.restore();
   return { id: c.id, cx, cy, w: Math.abs(w * s), h: Math.abs(h * s), rot };
 }

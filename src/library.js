@@ -8,6 +8,8 @@ import { FONT_STACK, shapePath } from './engine.js';
 import { icon } from './icons.js';
 import { renderStock } from './stock.js';
 import { renderCaptionTab } from './captions.js';
+import { renderOverlayTab, renderBgTab, renderTransitionTab, addOverlay, applyTransitionToClip } from './lib_fx.js';
+import { OVERLAYS } from './procedural.js';
 import { TEMPLATES, applyTemplate, drawTemplate } from './templates.js';
 import { ensureFont } from './inspector.js';
 
@@ -98,7 +100,7 @@ const sub = { audio: 'basic', sticker: 'online', graphic: 'icon' };
 const TABS = [
   ['media', 'media', '내 미디어'], ['record', 'record', '녹화'], ['template', 'sidebar', '템플릿'], ['video', 'video', '동영상'],
   ['photo', 'image', '사진'], ['audio', 'audio', '음악·효과음'], ['caption', 'caption', '자막'], ['text', 'text', '텍스트'], ['sticker', 'sticker', '스티커'],
-  ['graphic', 'shape', '그래픽'], ['bg', 'bg', '배경'],
+  ['graphic', 'shape', '그래픽'], ['overlay', 'overlay', '오버레이'], ['bg', 'bg', '배경'], ['transition', 'transition', '전환'],
 ];
 export const LIB_TABS = TABS;
 
@@ -133,6 +135,12 @@ export function dropPreset(d, opt) {
   else if (d.type === 'sticker') addElement('sticker', { sticker: { emoji: d.emoji }, dur: 3, animIn: 'pop' }, opt);
   else if (d.type === 'shape') addShape(d.shape, opt);
   else if (d.type === 'bg') addElement('color', { bg: d.bg }, opt);
+  else if (d.type === 'overlay') { const def = OVERLAYS.find(o => o.id === d.id); if (def) addOverlay(def, { ...opt, mode: 'free' }); }
+  else if (d.type === 'trans') {
+    const P = S.project, t = opt.time ?? S.time;
+    const c = P.clips.filter(x => x.track === opt.track && x.kind !== 'audio').sort((a, b) => Math.abs(a.start - t) - Math.abs(b.start - t)).find(x => t >= x.start - 0.3 && t <= x.start + x.dur) || P.clips.filter(x => x.track === opt.track).sort((a, b) => Math.abs(a.start - t) - Math.abs(b.start - t))[0];
+    if (c) { applyTransitionToClip(c, d.id); commit(); toast('전환을 넣었어요'); }
+  }
 }
 
 function addText(p, opt) {
@@ -163,7 +171,7 @@ function renderTab() {
     h('button', { class: 'icon-btn sm lib-hide', title: '패널 접기', onclick: () => setCollapsed(true) }, icon('close', 18))));
   ({
     media: tabMedia, record: tabRecord, template: tabTemplate, video: () => renderStock(panel, 'video'), photo: () => renderStock(panel, 'photo'),
-    audio: tabAudio, caption: () => renderCaptionTab(panel, renderTab), text: tabText, sticker: tabSticker, graphic: tabGraphic, bg: tabBg,
+    audio: tabAudio, caption: () => renderCaptionTab(panel, renderTab), text: tabText, sticker: tabSticker, graphic: tabGraphic, overlay: () => renderOverlayTab(panel, renderTab), bg: () => renderBgTab(panel, renderTab, drag), transition: () => renderTransitionTab(panel, renderTab),
   })[activeTab]();
 }
 

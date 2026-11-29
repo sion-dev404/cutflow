@@ -136,7 +136,7 @@ export function makeClip(kind, extra = {}) {
     x: 0.5, y: 0.5, scale: 1, rot: 0, opacity: 1, flipH: false, flipV: false,
     fit: 'contain', crop: { l: 0, t: 0, r: 0, b: 0 }, radius: 0, border: 0, borderColor: '#ffffff', shadow: 0,
     blend: 'source-over', filter: defFilter(), preset: 'none',
-    fx: 'none', animIn: 'none', animOut: 'none', animInDur: 0.5, animOutDur: 0.5, loop: 'none', kb: 'none',
+    trans: null, fx: 'none', animIn: 'none', animOut: 'none', animInDur: 0.5, animOutDur: 0.5, loop: 'none', kb: 'none',
     chroma: { on: false, color: '#00ff00', tol: 0.35 },
     name: '',
   };
@@ -145,6 +145,7 @@ export function makeClip(kind, extra = {}) {
   if (kind === 'icon') c.icon = { id: 'fluent-emoji:star', color: null, size: 360 };
   if (kind === 'shape') c.shape = { type: 'rect', fill: '#7c5cff', fill2: '#22d3ee', grad: false, stroke: '#ffffff', strokeW: 0, w: 400, h: 400 };
   if (kind === 'color') c.bg = { type: 'solid', c1: '#7c5cff', c2: '#22d3ee', angle: 45, animate: false };
+  if (kind === 'overlay') c.ov = { id: 'confetti', color: null, amount: 1, speed: 1, seed: 0 };
   return deepMerge(c, extra);
 }
 export const defText = () => ({
@@ -173,12 +174,13 @@ export function projDur() {
   return d;
 }
 // 다음 클립이 바로 이어 붙어 있고 전환 효과가 있으면, 앞 클립은 그 시간만큼 더 보임 (전환이 겹쳐 보이도록)
-export function tailOf(c) {
-  const P = S.project; if (!P || !c.track) return 0;
-  let best = null;
-  for (const x of P.clips) if (x.track === c.track && x.id !== c.id && x.trans && x.trans.type !== 'none' && Math.abs(x.start - (c.start + c.dur)) < 0.02) { best = x; break; }
-  return best ? Math.min(best.trans.dur, best.dur, c.dur * 4) : 0;
+export function nextTransClip(c) {
+  const P = S.project; if (!P || !c.track) return null;
+  for (const x of P.clips) if (x.track === c.track && x.id !== c.id && x.trans && x.trans.type !== 'none' && Math.abs(x.start - (c.start + c.dur)) < 0.02) return x;
+  return null;
 }
+export const transDur = x => Math.max(0.05, Math.min(x.trans.dur, x.dur));
+export function tailOf(c) { const n = nextTransClip(c); return n ? Math.min(transDur(n), c.dur * 4) : 0; }
 export const spanEnd = c => c.start + c.dur + tailOf(c);
 export const clipsOn = tid => S.project.clips.filter(c => c.track === tid).sort((a, b) => a.start - b.start);
 export function mediaDur(c) { const m = S.media.get(c.mediaId); return m ? m.duration : Infinity; }

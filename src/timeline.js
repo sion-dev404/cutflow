@@ -7,7 +7,7 @@ import { dropPreset } from './library.js';
 import { icon } from './icons.js';
 import { undo, redo } from './store.js';
 
-const KIND_ICON = { video: 'video', image: 'image', audio: 'audio', text: 'text', sticker: 'sticker', shape: 'shape', color: 'bg', icon: 'sticker' };
+const KIND_ICON = { video: 'video', image: 'image', audio: 'audio', text: 'text', sticker: 'sticker', shape: 'shape', color: 'bg', icon: 'sticker', overlay: 'overlay' };
 let root, scroller, inner, ruler, rows, playhead, headW = 150;
 
 export function initTimeline(el) {
@@ -166,6 +166,7 @@ function clipLabel(c) {
   if (c.kind === 'sticker') return c.sticker.emoji + ' 이모지';
   if (c.kind === 'icon') return c.name || '스티커';
   if (c.kind === 'shape') return '도형';
+  if (c.kind === 'overlay') return c.name || '오버레이';
   if (c.kind === 'color') return '배경';
   return c.name || S.media.get(c.mediaId)?.name || c.kind;
 }
@@ -178,6 +179,7 @@ function clipEl(c, tr) {
     style: { left: c.start * S.zoom + 'px', width: Math.max(4, c.dur * S.zoom) + 'px' },
   },
     h('div', { class: 'hdl l' }), h('div', { class: 'hdl r' }),
+    c.trans ? h('div', { class: 'trbadge', title: '전환 효과' }, icon('transition', 12)) : null,
     h('div', { class: 'lbl' }, icon(KIND_ICON[c.kind] || 'media', 13), clipLabel(c), c.speed !== 1 ? h('em', {}, ` ${c.speed}×`) : null),
   );
   if (c.kind === 'video' && m?.thumbs) { el.style.backgroundImage = `url(${m.thumbs})`; el.classList.add('thumbs'); }
