@@ -665,6 +665,7 @@ function applyReveal(ctx, rv, w, h) {
 let frameSource = null;
 export function setFrameSource(f) { frameSource = f; }
 export const skipTracks = new Set();
+export const flags = { hideCaps: false };
 export function renderFrame(ctx, cw, ch, t) {
   const P = S.project;
   const W = P.w, H = P.h, k = cw / W, u = Math.min(W, H) / 1080;
@@ -677,6 +678,7 @@ export function renderFrame(ctx, cw, ch, t) {
     if (tr.kind !== 'visual' || tr.hidden || skipTracks.has(tr.id)) continue;
     for (const c of P.clips) {
       if (c.track !== tr.id || t < c.start || t >= c.start + c.dur) continue;
+      if (flags.hideCaps && c.cap) continue;
       try { const b = drawClip(ctx, c, t - c.start, W, H, k, u); if (b) out.push(b); } catch (e) { console.warn(e); }
     }
   }

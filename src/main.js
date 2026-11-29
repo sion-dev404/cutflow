@@ -14,7 +14,6 @@ import { projDur, setSaveHook } from './store.js';
 import { auth, loggedIn, openAuth, openAccount, cloudList, pullProject, deleteCloud, queuePush, flush } from './cloud.js';
 import { privacyDoc, termsDoc } from './docs.js';
 import { restoreGenerated } from './library.js';
-import { openCaptions } from './captions.js';
 
 setSaveHook(p => queuePush(p));
 
@@ -166,7 +165,6 @@ function buildEditor() {
   const head = h('header', { class: 'top' },
     h('button', { class: 'icon-btn', title: '내 동영상', onclick: async () => { await saveNow(); location.hash = ''; } }, icon('home', 20)),
     logo(false), name, saved, h('div', { class: 'grow' }), acct,
-    h('button', { class: 'btn', onclick: openCaptions }, '자막'),
     h('button', { class: 'btn primary export-btn', onclick: openExport }, icon('export', 18), h('span', {}, '내보내기')));
 
   const rail = h('nav', { class: 'rail' });
@@ -289,6 +287,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 // 개발 모드에서만: 자동 점검용 연결 고리
 if (import.meta.env.DEV) {
-  Promise.all([import('./store.js'), import('./actions.js'), import('./templates.js'), import('./stock.js'), import('./media.js'), import('./engine.js')])
-    .then(([store, actions, templates, stock, media, engine]) => { window.__cf = { store, actions, templates, stock, media, engine }; });
+  Promise.all([import('./store.js'), import('./actions.js'), import('./templates.js'), import('./stock.js'), import('./media.js'), import('./engine.js'), import('./fastexport.js'), import('./mixdown.js'), import('./subtitles.js'), import('mediabunny'), import('./captions.js')])
+    .then(([store, actions, templates, stock, media, engine, fastexport, mixdown, subtitles, mb, captions]) => { window.__cf = { store, actions, templates, stock, media, engine, fastexport, mixdown, subtitles, mb, captions }; });
 }

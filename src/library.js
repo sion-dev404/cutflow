@@ -7,6 +7,7 @@ import { SFX, BGM, makeSfx, makeBgm } from './sounds.js';
 import { FONT_STACK, shapePath } from './engine.js';
 import { icon } from './icons.js';
 import { renderStock } from './stock.js';
+import { renderCaptionTab } from './captions.js';
 import { TEMPLATES, applyTemplate, drawTemplate } from './templates.js';
 import { ensureFont } from './inspector.js';
 
@@ -96,7 +97,7 @@ let panel, activeTab = 'media', collapsed = false;
 const sub = { audio: 'basic', sticker: 'online', graphic: 'icon' };
 const TABS = [
   ['media', 'media', '내 미디어'], ['record', 'record', '녹화'], ['template', 'sidebar', '템플릿'], ['video', 'video', '동영상'],
-  ['photo', 'image', '사진'], ['audio', 'audio', '음악·효과음'], ['text', 'text', '텍스트'], ['sticker', 'sticker', '스티커'],
+  ['photo', 'image', '사진'], ['audio', 'audio', '음악·효과음'], ['caption', 'caption', '자막'], ['text', 'text', '텍스트'], ['sticker', 'sticker', '스티커'],
   ['graphic', 'shape', '그래픽'], ['bg', 'bg', '배경'],
 ];
 export const LIB_TABS = TABS;
@@ -162,7 +163,7 @@ function renderTab() {
     h('button', { class: 'icon-btn sm lib-hide', title: '패널 접기', onclick: () => setCollapsed(true) }, icon('close', 18))));
   ({
     media: tabMedia, record: tabRecord, template: tabTemplate, video: () => renderStock(panel, 'video'), photo: () => renderStock(panel, 'photo'),
-    audio: tabAudio, text: tabText, sticker: tabSticker, graphic: tabGraphic, bg: tabBg,
+    audio: tabAudio, caption: () => renderCaptionTab(panel, renderTab), text: tabText, sticker: tabSticker, graphic: tabGraphic, bg: tabBg,
   })[activeTab]();
 }
 

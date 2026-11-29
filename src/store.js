@@ -172,6 +172,14 @@ export function projDur() {
   for (const c of S.project?.clips || []) d = Math.max(d, c.start + c.dur);
   return d;
 }
+// 다음 클립이 바로 이어 붙어 있고 전환 효과가 있으면, 앞 클립은 그 시간만큼 더 보임 (전환이 겹쳐 보이도록)
+export function tailOf(c) {
+  const P = S.project; if (!P || !c.track) return 0;
+  let best = null;
+  for (const x of P.clips) if (x.track === c.track && x.id !== c.id && x.trans && x.trans.type !== 'none' && Math.abs(x.start - (c.start + c.dur)) < 0.02) { best = x; break; }
+  return best ? Math.min(best.trans.dur, best.dur, c.dur * 4) : 0;
+}
+export const spanEnd = c => c.start + c.dur + tailOf(c);
 export const clipsOn = tid => S.project.clips.filter(c => c.track === tid).sort((a, b) => a.start - b.start);
 export function mediaDur(c) { const m = S.media.get(c.mediaId); return m ? m.duration : Infinity; }
 

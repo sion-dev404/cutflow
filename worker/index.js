@@ -135,14 +135,38 @@ async function exportMe(req, env, me) {
   return json(req, { exportedAt: new Date().toISOString(), account: u, projects: results.map(p => ({ ...p, data: JSON.parse(p.data) })) });
 }
 
+// 자동 자막: 브라우저가 16kHz 모노 WAV 조각(base64)을 보내면 Whisper large-v3-turbo로 인식
+const DAILY_AI_SECONDS = 3600;   // 계정당 하루 60분
 async function transcribe(req, env, me) {
   if (!env.AI) throw new HttpError(503, '자동 자막 기능이 아직 연결되지 않았어요.');
-  const form = await req.formData();
-  const file = form.get('audio');
-  if (!(file instanceof File)) throw new HttpError(400, '음성 파일을 선택해 주세요.');
-  if (file.size > 25 * 1024 * 1024) throw new HttpError(413, '음성 파일은 25MB 이하만 처리할 수 있어요.');
-  const result = await env.AI.run('@cf/openai/whisper', { audio: [...new Uint8Array(await file.arrayBuffer())] });
-  return json(req, { text: result.text || '', segments: result.segments || [] });
+  const b = await body(req, 14_000_000);
+  const audio = String(b.audio || '');
+  if (audio.length < 1000) throw new HttpError(400, '음성이 너무 짧아요.');
+  // 길이 = (base64 → 바이트 − WAV 머리 44) ÷ (16000Hz × 2바이트)
+  const seconds = Math.max(1, ((audio.length * 3) / 4 - 44) / 32000);
+  if (seconds > 400) throw new HttpError(413, '한 번에 보낼 수 있는 음성은 약 6분까지예요.');
+  const day = new Date().toISOString().slice(0, 10);
+  let used = 0, quotaOk = true;
+  try {
+    used = (await env.DB.prepare('SELECT seconds FROM ai_usage WHERE user_id = ? AND day = ?').bind(me.id, day).first('seconds')) || 0;
+  } catch { quotaOk = false; }  // 사용량 표가 아직 없으면 제한 없이 진행
+  if (quotaOk && used + seconds > DAILY_AI_SECONDS) throw new HttpError(429, '오늘 쓸 수 있는 자동 자막 시간(60분)을 모두 썼어요. 내일 다시 해 주세요.');
+  const input = { audio, task: 'transcribe', vad_filter: true, condition_on_previous_text: false };
+  const lang = String(b.language || '').toLowerCase();
+  if (/^[a-z]{2,3}$/.test(lang)) input.language = lang;
+  let r;
+  try { r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', input); }
+  catch (e) { console.error('whisper', e && e.message); throw new HttpError(502, '음성 인식 서버가 잠시 응답하지 않아요. 잠시 뒤 다시 해 주세요.'); }
+  if (quotaOk) {
+    try {
+      await env.DB.prepare('INSERT INTO ai_usage (user_id, day, seconds) VALUES (?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET seconds = seconds + excluded.seconds').bind(me.id, day, Math.round(seconds)).run();
+    } catch {}
+  }
+  const segments = (r.segments || []).map(x => ({
+    start: +x.start || 0, end: +x.end || 0, text: String(x.text || '').trim(),
+    words: (x.words || []).map(w => ({ word: w.word, start: +w.start || 0, end: +w.end || 0 })),
+  })).filter(x => x.text);
+  return json(req, { language: r.transcription_info && r.transcription_info.language || lang || '', text: r.text || '', segments });
 }
 
 const validId = id => /^[A-Za-z0-9_-]{4,40}$/.test(id);

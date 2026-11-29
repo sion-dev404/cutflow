@@ -50,11 +50,11 @@ export function hasAudio() {
   return S.project.clips.some(c => isAV(c) && !c.muted && !trackById(c.track)?.muted && c.volume > 0);
 }
 
-export async function renderMix({ sampleRate = 48000, channels = 2, from = 0, to = projDur(), onStep } = {}) {
+export async function renderMix({ sampleRate = 48000, channels = 2, from = 0, to = projDur(), onStep, filter } = {}) {
   const len = Math.max(1, Math.ceil((to - from) * sampleRate));
   const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const oc = new AC(channels, len, sampleRate);
-  const clips = S.project.clips.filter(c => isAV(c) && !c.muted && !trackById(c.track)?.muted && c.volume > 0 && c.start < to && c.start + c.dur > from);
+  const clips = S.project.clips.filter(c => isAV(c) && !c.muted && !trackById(c.track)?.muted && c.volume > 0 && c.start < to && c.start + c.dur > from && (!filter || filter(c)));
   let i = 0;
   for (const c of clips) {
     onStep?.(i++ / Math.max(1, clips.length));
