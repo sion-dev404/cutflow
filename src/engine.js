@@ -2,6 +2,7 @@
 import { S, emit, trackById, projDur, isAV, spanEnd, nextTransClip, transDur } from './store.js';
 import { animState, applyTransition, applyReveal } from './motion.js';
 import { drawProc } from './procedural.js';
+import { shapePath, SHAPE_META } from './shapes.js';
 import { clamp } from './ui.js';
 import { iconData, loadIcons } from './iconify.js';
 
@@ -269,8 +270,14 @@ function noisePattern(lx) {
   return lx.createPattern(noiseCv, 'repeat');
 }
 const hash = n => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
-export const FX = [['none', '없음'], ['grain', '필름 노이즈'], ['vhs', 'VHS'], ['glitch', '글리치'], ['rgb', 'RGB 분리'], ['scan', '주사선'], ['pixelate', '모자이크'],
-  ['leak', '빛 번짐'], ['glow', '은은한 빛'], ['dream', '꿈결'], ['mirror', '거울'], ['shake', '카메라 흔들림'], ['flash', '플래시'], ['duo', '듀오톤']];
+export const FX = [['none', '없음', '기본'],
+  ['grain', '필름 노이즈', '필름·레트로'], ['vhs', 'VHS', '필름·레트로'], ['scan', '주사선', '필름·레트로'], ['oldtv', '브라운관 TV', '필름·레트로'], ['leak', '빛 번짐', '필름·레트로'], ['flash', '플래시', '필름·레트로'], ['night', '야간 투시', '필름·레트로'],
+  ['glitch', '글리치', '색·왜곡'], ['rgb', 'RGB 분리', '색·왜곡'], ['chromatic', '색수차', '색·왜곡'], ['thermal', '열화상', '색·왜곡'], ['duo', '듀오톤 보라', '색·왜곡'], ['duoPink', '듀오톤 분홍', '색·왜곡'], ['duoGold', '듀오톤 금빛', '색·왜곡'], ['cyber', '사이버 네온', '색·왜곡'], ['posterize', '포스터', '색·왜곡'],
+  ['glow', '은은한 빛', '빛·흐림'], ['dream', '꿈결', '빛·흐림'], ['bloom', '강한 빛 번짐', '빛·흐림'], ['tilt', '미니어처(틸트 시프트)', '빛·흐림'], ['zoomblur', '줌 블러', '빛·흐림'], ['sharpen', '선명하게', '빛·흐림'],
+  ['sketch', '연필 스케치', '그림·만화'], ['comic', '만화', '그림·만화'], ['emboss', '엠보스', '그림·만화'], ['halftone', '하프톤 인쇄', '그림·만화'], ['pixelate', '모자이크', '그림·만화'], ['mosaic2', '큰 모자이크', '그림·만화'],
+  ['mirror', '거울', '기하·움직임'], ['kaleido', '만화경', '기하·움직임'], ['ripple', '물결 일렁임', '기하·움직임'], ['shake', '카메라 흔들림', '기하·움직임'], ['pulse', '비트 줌', '기하·움직임'], ['wobble', '출렁출렁', '기하·움직임'], ['strobe', '스트로브', '기하·움직임'],
+];
+const PIXEL_FX = new Set(['posterize', 'thermal', 'night', 'sketch', 'emboss', 'comic', 'sharpen', 'halftone', 'cyber']);
 function tinted(w, h, color) {
   const L = baseCv;
   if (fxTmp.width !== w || fxTmp.height !== h) { fxTmp.width = w; fxTmp.height = h; }
@@ -279,7 +286,35 @@ function tinted(w, h, color) {
   if (color) { fxCtx.globalCompositeOperation = 'multiply'; fxCtx.fillStyle = color; fxCtx.fillRect(0, 0, w, h); fxCtx.globalCompositeOperation = 'destination-in'; fxCtx.drawImage(L, 0, 0); fxCtx.globalCompositeOperation = 'source-over'; }
   return fxTmp;
 }
+function pixelFx(lx, w, h, fx, lt) {
+  let img; try { img = lx.getImageData(0, 0, w, h); } catch { return; }
+  const d = img.data, src = new Uint8ClampedArray(d), n = w * h;
+  const gray = i => src[i] * 0.299 + src[i + 1] * 0.587 + src[i + 2] * 0.114;
+  const edge = (x, y) => { // 소벨 경계선
+    if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return 0;
+    const g = (xx, yy) => gray((yy * w + xx) * 4);
+    const gx = -g(x - 1, y - 1) - 2 * g(x - 1, y) - g(x - 1, y + 1) + g(x + 1, y - 1) + 2 * g(x + 1, y) + g(x + 1, y + 1);
+    const gy = -g(x - 1, y - 1) - 2 * g(x, y - 1) - g(x + 1, y - 1) + g(x - 1, y + 1) + 2 * g(x, y + 1) + g(x + 1, y + 1);
+    return Math.hypot(gx, gy);
+  };
+  if (fx === 'posterize') { for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) d[i + k] = Math.round(d[i + k] / 255 * 4) / 4 * 255; }
+  else if (fx === 'thermal') { const stops = [[20, 0, 80], [120, 0, 160], [230, 40, 90], [255, 150, 0], [255, 240, 120], [255, 255, 255]]; for (let i = 0; i < d.length; i += 4) { const v = gray(i) / 255 * (stops.length - 1), a = Math.min(stops.length - 2, Math.floor(v)), f = v - a; for (let k = 0; k < 3; k++) d[i + k] = stops[a][k] + (stops[a + 1][k] - stops[a][k]) * f; } }
+  else if (fx === 'night') { for (let i = 0; i < d.length; i += 4) { const v = Math.min(255, gray(i) * 1.5 + (hash(i + Math.floor(lt * 20)) - 0.5) * 40); d[i] = v * 0.15; d[i + 1] = v; d[i + 2] = v * 0.25; } }
+  else if (fx === 'cyber') { for (let i = 0; i < d.length; i += 4) { const v = gray(i) / 255; d[i] = Math.min(255, 40 + v * 255 * 0.9 + (v > 0.6 ? 80 : 0)); d[i + 1] = Math.min(255, v * 200 * (1 - Math.abs(v - 0.5))); d[i + 2] = Math.min(255, 120 + v * 200); } }
+  else if (fx === 'sharpen') { const k = [0, -1, 0, -1, 5, -1, 0, -1, 0]; for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) for (let c = 0; c < 3; c++) { let a = 0; for (let j = 0; j < 9; j++) a += src[((y + Math.floor(j / 3) - 1) * w + x + (j % 3) - 1) * 4 + c] * k[j]; d[(y * w + x) * 4 + c] = a; } }
+  else if (fx === 'emboss') { for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = (y * w + x) * 4; const v = 128 + (gray(((y - 1) * w + x - 1) * 4) * -2 - gray(((y - 1) * w + x) * 4) - gray((y * w + x - 1) * 4) + gray((y * w + x + 1) * 4) + gray(((y + 1) * w + x) * 4) + gray(((y + 1) * w + x + 1) * 4) * 2); d[i] = d[i + 1] = d[i + 2] = v; } }
+  else if (fx === 'sketch') { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = 255 - Math.min(255, edge(x, y) * 1.4), i = (y * w + x) * 4; d[i] = v; d[i + 1] = v * 0.98; d[i + 2] = v * 0.94; d[i + 3] = 255; } }
+  else if (fx === 'comic') { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, e = edge(x, y) > 110; for (let k = 0; k < 3; k++) d[i + k] = e ? 20 : Math.min(255, Math.round(src[i + k] / 255 * 4) / 4 * 255 * 1.1); } }
+  else if (fx === 'halftone') {
+    const cell = Math.max(6, Math.round(Math.max(w, h) / 70)); lx.putImageData(img, 0, 0); lx.fillStyle = '#f6f1e6'; lx.globalCompositeOperation = 'source-over'; lx.fillRect(0, 0, w, h);
+    for (let cy = 0; cy < h; cy += cell) for (let cx = 0; cx < w; cx += cell) { let r = 0, g = 0, b = 0, c = 0; for (let y = cy; y < Math.min(h, cy + cell); y += 2) for (let x = cx; x < Math.min(w, cx + cell); x += 2) { const i = (y * w + x) * 4; r += src[i]; g += src[i + 1]; b += src[i + 2]; c++; } r /= c; g /= c; b /= c; const lum = (r * 0.3 + g * 0.6 + b * 0.1) / 255, rad = (1 - lum) * cell * 0.72 + 0.4; lx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`; lx.beginPath(); lx.arc(cx + cell / 2, cy + cell / 2, rad, 0, Math.PI * 2); lx.fill(); }
+    return;
+  }
+  lx.putImageData(img, 0, 0);
+}
+
 function applyFx(lx, L, w, h, fx, lt) {
+  if (PIXEL_FX.has(fx)) { pixelFx(lx, w, h, fx, lt); return; }
   const frame = Math.floor(lt * 24);
   if (baseCv.width !== w || baseCv.height !== h) { baseCv.width = w; baseCv.height = h; }
   baseCtx.clearRect(0, 0, w, h); baseCtx.drawImage(L, 0, 0);
@@ -359,6 +394,67 @@ function applyFx(lx, L, w, h, fx, lt) {
       if (a > 0) { lx.globalCompositeOperation = 'source-atop'; lx.globalAlpha = a * 0.8; lx.fillStyle = '#fff'; lx.fillRect(0, 0, w, h); }
       break;
     }
+    case 'oldtv': {
+      lx.globalCompositeOperation = 'source-atop'; lx.globalAlpha = 0.28; lx.fillStyle = '#000'; const st = Math.max(2, Math.round(h / 200)); for (let y = 0; y < h; y += st * 2) lx.fillRect(0, y, w, st);
+      lx.globalAlpha = 0.07 + 0.05 * hash(Math.floor(lt * 30)); lx.fillStyle = '#9cf'; lx.fillRect(0, 0, w, h); lx.globalAlpha = 1;
+      const g = lx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.hypot(w, h) * 0.55); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.65)'); lx.fillStyle = g; lx.fillRect(0, 0, w, h);
+      lx.globalCompositeOperation = 'overlay'; lx.globalAlpha = 0.3; lx.fillStyle = noisePattern(lx); lx.fillRect(0, 0, w, h); break;
+    }
+    case 'chromatic': {
+      const t = tinted(w, h), o = w * 0.012;
+      lx.globalCompositeOperation = 'lighter'; lx.globalAlpha = 0.55; lx.drawImage(tinted(w, h, '#ff0000'), o, o * 0.4); lx.drawImage(tinted(w, h, '#0000ff'), -o, -o * 0.4);
+      lx.globalCompositeOperation = 'destination-in'; lx.globalAlpha = 1; lx.drawImage(baseCv, 0, 0); void t; break;
+    }
+    case 'bloom': {
+      if (!FILTER_OK) break;
+      const t = tinted(w, h); lx.globalCompositeOperation = 'screen';
+      lx.filter = 'blur(' + Math.round(Math.max(w, h) / 40) + 'px) brightness(130%)'; lx.globalAlpha = 0.7; lx.drawImage(t, 0, 0);
+      lx.filter = 'blur(' + Math.round(Math.max(w, h) / 120) + 'px) brightness(115%)'; lx.globalAlpha = 0.5; lx.drawImage(t, 0, 0); lx.filter = 'none';
+      lx.globalCompositeOperation = 'destination-in'; lx.globalAlpha = 1; lx.drawImage(baseCv, 0, 0); break;
+    }
+    case 'tilt': {
+      if (!FILTER_OK) break;
+      const t = tinted(w, h); lx.save(); lx.filter = 'blur(' + Math.round(Math.max(w, h) / 70) + 'px) saturate(130%)'; lx.drawImage(t, 0, 0); lx.filter = 'none';
+      const g = lx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.3, 'rgba(0,0,0,1)'); g.addColorStop(0.7, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      const mk = fxTmp; mk.width = w; mk.height = h; const mc = mk.getContext('2d'); mc.clearRect(0, 0, w, h); mc.drawImage(baseCv, 0, 0); mc.globalCompositeOperation = 'destination-in'; mc.fillStyle = g; mc.fillRect(0, 0, w, h);
+      lx.globalCompositeOperation = 'source-over'; lx.drawImage(mk, 0, 0); lx.restore(); break;
+    }
+    case 'zoomblur': {
+      const t = tinted(w, h); lx.globalCompositeOperation = 'source-over'; lx.clearRect(0, 0, w, h);
+      for (let i = 0; i < 10; i++) { const sc = 1 + i * 0.012; lx.globalAlpha = 1 / (i + 1.5); lx.drawImage(t, (w - w * sc) / 2, (h - h * sc) / 2, w * sc, h * sc); } break;
+    }
+    case 'mosaic2': {
+      const q = Math.max(16, Math.round(Math.max(w, h) / 18)), pw = Math.max(1, Math.round(w / q)), ph = Math.max(1, Math.round(h / q));
+      tiny.width = pw; tiny.height = ph; tinyCtx.clearRect(0, 0, pw, ph); tinyCtx.drawImage(baseCv, 0, 0, pw, ph);
+      lx.clearRect(0, 0, w, h); lx.imageSmoothingEnabled = false; lx.drawImage(tiny, 0, 0, w, h); lx.imageSmoothingEnabled = true; break;
+    }
+    case 'kaleido': {
+      const t = tinted(w, h); lx.clearRect(0, 0, w, h);
+      for (let i = 0; i < 6; i++) { lx.save(); lx.translate(w / 2, h / 2); lx.rotate(i * Math.PI / 3 + lt * 0.2); if (i % 2) lx.scale(1, -1); lx.beginPath(); lx.moveTo(0, 0); lx.arc(0, 0, Math.hypot(w, h), -Math.PI / 6, Math.PI / 6); lx.closePath(); lx.clip(); lx.drawImage(t, -w / 2, -h / 2); lx.restore(); } break;
+    }
+    case 'ripple': {
+      const t = tinted(w, h); lx.clearRect(0, 0, w, h); const sl = Math.max(2, Math.round(h / 90));
+      for (let y = 0; y < h; y += sl) lx.drawImage(t, 0, y, w, sl, Math.sin(y * 0.05 + lt * 4) * w * 0.015, y, w, sl); break;
+    }
+    case 'pulse': {
+      const t = tinted(w, h), q = (lt * 2) % 1, sc = 1 + 0.07 * Math.max(0, 1 - q * 3); lx.clearRect(0, 0, w, h); lx.drawImage(t, (w - w * sc) / 2, (h - h * sc) / 2, w * sc, h * sc); break;
+    }
+    case 'wobble': {
+      const t = tinted(w, h); lx.clearRect(0, 0, w, h); lx.translate(w / 2, h / 2); lx.rotate(Math.sin(lt * 2.5) * 0.04); lx.scale(1.08, 1.08); lx.drawImage(t, -w / 2, -h / 2); break;
+    }
+    case 'strobe': {
+      const on = Math.floor(lt * 6) % 2; if (on) { lx.globalCompositeOperation = 'source-atop'; lx.globalAlpha = 0.5; lx.fillStyle = '#fff'; lx.fillRect(0, 0, w, h); } break;
+    }
+    case 'duoPink': {
+      lx.globalCompositeOperation = 'color'; lx.globalAlpha = 0.9; lx.fillStyle = '#ff4fa3'; lx.fillRect(0, 0, w, h);
+      lx.globalCompositeOperation = 'screen'; lx.globalAlpha = 0.25; lx.fillStyle = '#5ce1ff'; lx.fillRect(0, 0, w, h);
+      lx.globalCompositeOperation = 'destination-in'; lx.globalAlpha = 1; lx.drawImage(baseCv, 0, 0); break;
+    }
+    case 'duoGold': {
+      lx.globalCompositeOperation = 'color'; lx.globalAlpha = 0.9; lx.fillStyle = '#d9a441'; lx.fillRect(0, 0, w, h);
+      lx.globalCompositeOperation = 'multiply'; lx.globalAlpha = 0.3; lx.fillStyle = '#5a3a00'; lx.fillRect(0, 0, w, h);
+      lx.globalCompositeOperation = 'destination-in'; lx.globalAlpha = 1; lx.drawImage(baseCv, 0, 0); break;
+    }
     case 'duo': {
       lx.globalCompositeOperation = 'color'; lx.globalAlpha = 0.9; lx.fillStyle = '#3a1cff'; lx.fillRect(0, 0, w, h);
       lx.globalCompositeOperation = 'screen'; lx.globalAlpha = 0.3; lx.fillStyle = '#ff3d71'; lx.fillRect(0, 0, w, h);
@@ -417,14 +513,14 @@ function drawSource(ctx, c, src, sw, sh, w, h, extraBlur, k, devScale, lt = 0, p
   const sx = sw * cr.l, sy = sh * cr.t, sW = Math.max(1, sw * (1 - cr.l - cr.r)), sH = Math.max(1, sh * (1 - cr.t - cr.b));
   const f = c.filter;
   const fx = c.fx && c.fx !== 'none' ? c.fx : null;
-  const needLayer = fx || pix > 0.001 || c.chroma.on || f.temp || f.vignette || (!FILTER_OK && hasColorFilter(f));
+  const needLayer = fx || pix > 0.001 || c.chroma.on || f.temp || f.vignette || f.tint || f.fade || f.grain || (!FILTER_OK && hasColorFilter(f));
   if (!needLayer) {
     if (FILTER_OK) ctx.filter = cssFilter(f, extraBlur, k);
     ctx.drawImage(src, sx, sy, sW, sH, -w / 2, -h / 2, w, h);
     ctx.filter = 'none';
     return;
   }
-  const px = c.chroma.on || (!FILTER_OK && hasColorFilter(f));
+  const px = c.chroma.on || (!FILTER_OK && hasColorFilter(f)) || PIXEL_FX.has(fx);
   const cap = px ? 960 : 1920;
   let lw = Math.max(2, Math.round(Math.abs(w * devScale))), lh = Math.max(2, Math.round(Math.abs(h * devScale)));
   const sc = Math.min(1, cap / Math.max(lw, lh)); lw = Math.round(lw * sc); lh = Math.round(lh * sc);
@@ -445,6 +541,9 @@ function drawSource(ctx, c, src, sw, sh, w, h, extraBlur, k, devScale, lt = 0, p
   lx.filter = 'none';
   if (px) pixelOps(lx, lw, lh, c);
   if (fx) applyFx(lx, L, lw, lh, fx, lt);
+  if (f.tint) { lx.globalCompositeOperation = 'source-atop'; lx.globalAlpha = Math.min(1, f.tint / 100 * 0.55); lx.fillStyle = f.tintColor || '#ff8800'; lx.fillRect(0, 0, lw, lh); lx.globalAlpha = 1; }
+  if (f.fade) { lx.globalCompositeOperation = 'source-atop'; lx.globalAlpha = Math.min(1, f.fade / 100 * 0.4); lx.fillStyle = '#dcdce4'; lx.fillRect(0, 0, lw, lh); lx.globalAlpha = 1; }
+  if (f.grain) { lx.globalCompositeOperation = 'overlay'; lx.globalAlpha = Math.min(1, f.grain / 100 * 0.6); const gp = noisePattern(lx); lx.save(); lx.translate(-hash(Math.floor(lt * 24)) * 160, -hash(Math.floor(lt * 24) + 5) * 160); lx.fillStyle = gp; lx.fillRect(0, 0, lw + 160, lh + 160); lx.restore(); lx.globalAlpha = 1; lx.globalCompositeOperation = 'source-over'; }
   if (f.temp) {
     lx.globalCompositeOperation = 'source-atop';
     const a = Math.abs(f.temp) / 100 * 0.32;
@@ -481,6 +580,52 @@ function textMetrics(ctx, c, u) {
   return { px, lines, widths, lh, w: w + pad * 2, h: h + pad * 2, tw: w, th: h, pad, sp };
 }
 
+const hsh = (i, k = 0) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+// 글자 하나에 적용되는 움직임 (글자 단위 애니메이션)
+function charFx(T, c, ci, total, lt, px, st) {
+  const r = { a: 1, dx: 0, dy: 0, s: 1, sx: 1, rot: 0, color: T.color, ch: null };
+  const p = (delay, dur = 0.45) => clamp((lt - ci * delay) / dur, 0, 1);
+  switch (T.anim) {
+    case 'typewriter': if (ci >= st.shown) r.a = 0; break;
+    case 'words': if (st.wi > st.wordsShown) r.a = 0; else if (st.wi === st.wordsShown) { r.a = st.wordP; r.dy = (1 - ease(st.wordP)) * px * 0.4; } break;
+    case 'wave': r.dy = Math.sin(lt * 6 - ci * 0.5) * px * 0.15; break;
+    case 'rainbow': r.color = `hsl(${(ci * 25 + lt * 120) % 360},90%,60%)`; break;
+    case 'jelly': r.s = 1 + Math.sin(lt * 8 - ci * 0.6) * 0.12; break;
+    case 'riseChars': { const q = p(0.05); r.dy = (1 - ease(q)) * px * 0.8; r.a = q; break; }
+    case 'fadeChars': r.a = p(0.06, 0.5); break;
+    case 'popChars': { const q = p(0.05, 0.4); r.s = q > 0 ? Math.max(0, back(q)) : 0; r.a = q > 0 ? 1 : 0; break; }
+    case 'dropChars': { const q = p(0.05, 0.55); r.dy = -(1 - bounce(q)) * px * 1.6; r.a = q > 0 ? 1 : 0; break; }
+    case 'flipChars': { const q = p(0.05, 0.5); r.sx = Math.max(0.01, ease(q)); r.a = q > 0 ? 1 : 0; break; }
+    case 'blurChars': { const q = p(0.05, 0.6); r.s = 1.5 - 0.5 * ease(q); r.a = q; break; }
+    case 'scramble': { const q = p(0.04, 0.7); r.a = q > 0 ? 1 : 0; if (q < 1 && q > 0) r.ch = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ가나다라마바사아자차카타파하'[Math.floor(hsh(ci + Math.floor(lt * 20), 7) * 40)]; break; }
+    case 'shakeChars': r.dx = (hsh(ci + Math.floor(lt * 24), 2) - 0.5) * px * 0.12; r.dy = (hsh(ci + Math.floor(lt * 24), 3) - 0.5) * px * 0.12; break;
+    case 'strobeColor': r.color = (Math.floor(lt * 8 + ci) % 2) ? T.color : (T.color2 || '#ffe14d'); break;
+    case 'neonFlicker': r.a = hsh(Math.floor(lt * 12) + ci * 7, 4) > 0.15 ? 1 : 0.2; break;
+    case 'heartbeat': { const q = lt % 1; r.s = 1 + (q < 0.15 ? q / 0.15 : q < 0.3 ? (0.3 - q) / 0.15 : 0) * 0.15; break; }
+    case 'karaoke': if (ci / Math.max(1, total) < clamp(lt / Math.max(0.5, c.dur * 0.8), 0, 1)) r.color = T.color2 || '#ffe14d'; break;
+    case 'spinChars': { const q = p(0.05, 0.6); r.rot = (1 - ease(q)) * 360; r.a = q > 0 ? 1 : 0; break; }
+    case 'zoomChars': { const q = p(0.05, 0.5); r.s = 3 - 2 * ease(q); r.a = q; break; }
+    case 'slideChars': { const q = p(0.05, 0.5); r.dx = -(1 - ease(q)) * px * 2; r.a = q; break; }
+  }
+  return r;
+}
+
+// 글자(또는 한 줄)를 입체·외곽선·색 분리 등을 포함해 그림
+function paintGlyphs(ctx, T, str, x, y, u, k, fill, shadowOn) {
+  const setShadow = () => { if (shadowOn && T.shadow) { ctx.shadowColor = T.shadowColor; ctx.shadowBlur = T.shadow * u * k; ctx.shadowOffsetY = T.shadow * u * k * 0.25; } };
+  const noShadow = () => { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; };
+  if (T.depth) {
+    const n = Math.max(1, Math.round(T.depth * u)), ang = (T.depthAngle ?? 45) * Math.PI / 180;
+    noShadow(); ctx.fillStyle = T.depthColor || '#000000'; ctx.strokeStyle = T.depthColor || '#000000'; ctx.lineWidth = (T.stroke || 0) * u * 2;
+    for (let i = n; i >= 1; i -= (n > 24 ? 2 : 1)) { const ox = Math.cos(ang) * i, oy = Math.sin(ang) * i; if (T.stroke) ctx.strokeText(str, x + ox, y + oy); ctx.fillText(str, x + ox, y + oy); if (i === n) { setShadow(); ctx.fillText(str, x + ox, y + oy); noShadow(); } }
+  } else setShadow();
+  if (T.stroke2) { ctx.lineWidth = ((T.stroke || 0) + T.stroke2) * u * 2; ctx.strokeStyle = T.stroke2Color || '#ffffff'; ctx.strokeText(str, x, y); }
+  if (T.stroke) { ctx.lineWidth = T.stroke * u * 2; ctx.strokeStyle = T.strokeColor; ctx.strokeText(str, x, y); }
+  if (T.split) { const d = T.split * u; ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = '#ff2d55'; ctx.fillText(str, x - d, y); ctx.fillStyle = '#00e5ff'; ctx.fillText(str, x + d, y); ctx.restore(); }
+  ctx.fillStyle = fill; ctx.fillText(str, x, y);
+  noShadow();
+}
+
 function drawText(ctx, c, lt, u, k) {
   const T = c.text;
   const m = textMetrics(ctx, c, u);
@@ -496,59 +641,51 @@ function drawText(ctx, c, lt, u, k) {
   }
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  if (T.shadow) { ctx.shadowColor = T.shadowColor; ctx.shadowBlur = T.shadow * u * k; ctx.shadowOffsetY = T.shadow * u * k * 0.25; }
-  // 글자 단위 애니메이션
+  // 그라데이션 글자색
+  let fill = T.color;
+  if (T.grad && T.color2) {
+    const ang = (T.gradAngle ?? 90) * Math.PI / 180, dx = Math.cos(ang) * tw / 2, dy = Math.sin(ang) * th / 2;
+    const g = ctx.createLinearGradient(-dx, -dy, dx, dy); g.addColorStop(0, T.color); g.addColorStop(1, T.color2); fill = g;
+  }
+  // 글자 단위 애니메이션 준비
   const total = lines.reduce((a, l) => a + [...l].length, 0);
   const typeDur = Math.min(2.5, Math.max(0.4, c.dur * 0.6));
-  let shown = Infinity;
-  if (T.anim === 'typewriter') shown = Math.floor(total * clamp(lt / typeDur, 0, 1));
-  let wordsShown = Infinity, wordP = 1;
+  const st = { shown: Infinity, wordsShown: Infinity, wordP: 1, wi: 0 };
+  if (T.anim === 'typewriter') st.shown = Math.floor(total * clamp(lt / typeDur, 0, 1));
   if (T.anim === 'words') {
     const nWords = lines.reduce((a, l) => a + l.split(' ').length, 0);
     const per = typeDur / Math.max(1, nWords);
-    wordsShown = Math.floor(lt / per); wordP = clamp((lt - wordsShown * per) / per, 0, 1);
+    st.wordsShown = Math.floor(lt / per); st.wordP = clamp((lt - st.wordsShown * per) / per, 0, 1);
   }
-  const perChar = T.anim !== 'none' || sp !== 0;
-  let ci = 0, wi = 0;
+  const perChar = (T.anim && T.anim !== 'none') || sp !== 0;
+  let ci = 0;
   lines.forEach((line, li) => {
     const y = -th / 2 + lh * (li + 0.5);
     const lw = widths[li];
-    let x0 = T.align === 'left' ? -tw / 2 : T.align === 'right' ? tw / 2 - lw : -lw / 2;
-    if (!perChar) {
-      ctx.textAlign = 'left';
-      if (T.stroke) { ctx.lineWidth = T.stroke * u * 2; ctx.strokeStyle = T.strokeColor; ctx.strokeText(line, x0, y); }
-      ctx.fillStyle = T.color; ctx.fillText(line, x0, y);
-      return;
-    }
+    const x0 = T.align === 'left' ? -tw / 2 : T.align === 'right' ? tw / 2 - lw : -lw / 2;
+    if (T.hl && line.trim()) { ctx.save(); ctx.globalAlpha *= (T.hlAlpha ?? 0.9); ctx.fillStyle = T.hl; const pad = px * 0.12; ctx.fillRect(x0 - pad, y - lh * 0.46, lw + pad * 2, lh * 0.92); ctx.restore(); }
     ctx.textAlign = 'left';
+    if (!perChar) { paintGlyphs(ctx, T, line, x0, y, u, k, fill, true); return; }
     const chars = [...line];
     let x = x0;
-    chars.forEach((ch, i) => {
+    chars.forEach(ch => {
       const cw = ctx.measureText(ch).width;
-      if (ch === ' ') wi++;
-      let a = 1, dy = 0, color = T.color, s = 1;
-      if (ci >= shown) a = 0;
-      if (T.anim === 'words') { if (wi > wordsShown) a = 0; else if (wi === wordsShown) { a = wordP; dy = (1 - ease(wordP)) * px * 0.4; } }
-      if (T.anim === 'wave') dy = Math.sin(lt * 6 - ci * 0.5) * px * 0.15;
-      if (T.anim === 'rainbow') color = `hsl(${(ci * 25 + lt * 120) % 360},90%,60%)`;
-      if (T.anim === 'jelly') s = 1 + Math.sin(lt * 8 - ci * 0.6) * 0.12;
+      if (ch === ' ') st.wi++;
+      const f = charFx(T, c, ci, total, lt, px, st);
       if (T.anim === 'glow') { ctx.shadowColor = T.color; ctx.shadowBlur = (10 + 10 * Math.sin(lt * 4)) * u * k; }
-      if (a > 0 && ch !== ' ') {
+      if (f.a > 0.001 && ch !== ' ') {
         ctx.save();
-        ctx.globalAlpha *= a;
-        ctx.translate(x + cw / 2, y + dy);
-        if (s !== 1) ctx.scale(s, s);
-        if (T.stroke) { ctx.lineWidth = T.stroke * u * 2; ctx.strokeStyle = T.strokeColor; ctx.strokeText(ch, -cw / 2, 0); }
-        ctx.fillStyle = color; ctx.fillText(ch, -cw / 2, 0);
+        ctx.globalAlpha *= f.a;
+        ctx.translate(x + cw / 2 + f.dx, y + f.dy);
+        if (f.rot) ctx.rotate(f.rot * Math.PI / 180);
+        if (f.s !== 1 || f.sx !== 1) ctx.scale(f.s * f.sx, f.s);
+        paintGlyphs(ctx, T, f.ch || ch, -cw / 2, 0, u, k, f.color === T.color ? fill : f.color, T.anim !== 'glow');
         ctx.restore();
       }
       x += cw + sp; ci++;
     });
-    wi++;
+    st.wi++;
   });
-  if (T.anim === 'typewriter' && shown < total && Math.floor(lt * 2.5) % 2 === 0) {
-    // 깜빡이는 커서는 생략하고 자연스럽게 보이도록 둠
-  }
   ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   return m;
 }
@@ -563,36 +700,7 @@ export function rr(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export function shapePath(ctx, type, w, h, lt = 0, dur = 1) {
-  const x = -w / 2, y = -h / 2;
-  ctx.beginPath();
-  switch (type) {
-    case 'rect': ctx.rect(x, y, w, h); break;
-    case 'round': rr(ctx, x, y, w, h, Math.min(w, h) * 0.18); break;
-    case 'circle': ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, PI * 2); break;
-    case 'ring': ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, PI * 2); ctx.ellipse(0, 0, w * 0.34, h * 0.34, 0, PI * 2, 0, true); break;
-    case 'triangle': ctx.moveTo(0, y); ctx.lineTo(w / 2, h / 2); ctx.lineTo(x, h / 2); ctx.closePath(); break;
-    case 'diamond': ctx.moveTo(0, y); ctx.lineTo(w / 2, 0); ctx.lineTo(0, h / 2); ctx.lineTo(x, 0); ctx.closePath(); break;
-    case 'hexagon': for (let i = 0; i < 6; i++) { const a = PI / 3 * i; ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * w / 2, Math.sin(a) * h / 2); } ctx.closePath(); break;
-    case 'star': for (let i = 0; i < 10; i++) { const a = -PI / 2 + PI / 5 * i, r = i % 2 ? 0.42 : 1; ctx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * w / 2 * r, Math.sin(a) * h / 2 * r); } ctx.closePath(); break;
-    case 'heart':
-      ctx.moveTo(0, h * 0.35);
-      ctx.bezierCurveTo(-w * 0.55, -h * 0.05, -w * 0.3, -h * 0.55, 0, -h * 0.22);
-      ctx.bezierCurveTo(w * 0.3, -h * 0.55, w * 0.55, -h * 0.05, 0, h * 0.35);
-      ctx.closePath(); break;
-    case 'arrow':
-      ctx.moveTo(x, -h * 0.15); ctx.lineTo(w * 0.15, -h * 0.15); ctx.lineTo(w * 0.15, y); ctx.lineTo(w / 2, 0);
-      ctx.lineTo(w * 0.15, h / 2); ctx.lineTo(w * 0.15, h * 0.15); ctx.lineTo(x, h * 0.15); ctx.closePath(); break;
-    case 'line': ctx.rect(x, -Math.max(2, h * 0.04), w, Math.max(4, h * 0.08)); break;
-    case 'bubble':
-      rr(ctx, x, y, w, h * 0.78, Math.min(w, h) * 0.15);
-      ctx.moveTo(x + w * 0.2, y + h * 0.75); ctx.lineTo(x + w * 0.14, h / 2); ctx.lineTo(x + w * 0.38, y + h * 0.75); ctx.closePath(); break;
-    case 'progress': ctx.rect(x, y, w * clamp(lt / Math.max(0.01, dur), 0, 1), h); break;
-    case 'frame': ctx.rect(x, y, w, h); ctx.rect(x + w * 0.05, y + h * 0.05, w * 0.9, h * 0.9); break;
-    case 'plus': ctx.rect(x, -h * 0.15, w, h * 0.3); ctx.rect(-w * 0.15, y, w * 0.3, h); break;
-    default: ctx.rect(x, y, w, h);
-  }
-}
+export { shapePath };
 
 function fillFor(ctx, a, b, grad, w, h, angle = 0) {
   if (!grad) return a;
@@ -737,9 +845,18 @@ function drawClip(ctx, c, lt, W, H, k, u, tNow = 0) {
     } else if (c.kind === 'shape') {
       const Sh = c.shape;
       shapePath(ctx, Sh.type, w, h, lt, c.dur);
-      ctx.fillStyle = fillFor(ctx, Sh.fill, Sh.fill2, Sh.grad, w, h, 0);
-      ctx.fill('evenodd');
-      if (Sh.strokeW) {
+      const meta = SHAPE_META[Sh.type];
+      if (meta?.line) {
+        // 선 모양은 채우지 않고 선으로만 그림
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(2, Sh.strokeW || 14) * u; ctx.strokeStyle = fillFor(ctx, Sh.fill, Sh.fill2, Sh.grad, w, h, 0);
+        if (meta.dash) ctx.setLineDash(meta.dash.map(d => d * u * (Sh.strokeW ? Sh.strokeW / 14 : 1)));
+        ctx.stroke(); ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = fillFor(ctx, Sh.fill, Sh.fill2, Sh.grad, w, h, 0);
+        ctx.fill('evenodd');
+      }
+      if (Sh.strokeW && !meta?.line) {
         ctx.shadowColor = 'transparent';
         ctx.lineWidth = Sh.strokeW * u; ctx.strokeStyle = Sh.stroke; ctx.lineJoin = 'round';
         if (Sh.type === 'progress') shapePath(ctx, 'rect', w, h);
@@ -751,4 +868,33 @@ function drawClip(ctx, c, lt, W, H, k, u, tNow = 0) {
   if (a.tint && a.tint.a > 0.005) { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = alpha * Math.min(1, a.tint.a); ctx.fillStyle = a.tint.c; ctx.fillRect(-w / 2, -h / 2, w, h); }
   ctx.restore();
   return { id: c.id, cx, cy, w: Math.abs(w * s), h: Math.abs(h * s), rot };
+}
+
+// 필터·효과 썸네일용 샘플 풍경 (실제 엔진으로 같은 방식으로 처리해서 정확해요)
+let sampleCv = null;
+function sampleScene() {
+  if (sampleCv) return sampleCv;
+  const c = document.createElement('canvas'); c.width = 192; c.height = 120; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 120); g.addColorStop(0, '#5aa9ff'); g.addColorStop(0.55, '#ffe0b8'); g.addColorStop(1, '#ffb48a'); x.fillStyle = g; x.fillRect(0, 0, 192, 120);
+  x.fillStyle = '#fff2b0'; x.beginPath(); x.arc(150, 30, 15, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#7f8fb3'; x.beginPath(); x.moveTo(0, 85); x.lineTo(45, 40); x.lineTo(85, 80); x.lineTo(120, 50); x.lineTo(192, 88); x.lineTo(192, 120); x.lineTo(0, 120); x.fill();
+  x.fillStyle = '#4c5a78'; x.beginPath(); x.moveTo(0, 100); x.lineTo(60, 62); x.lineTo(110, 98); x.lineTo(192, 78); x.lineTo(192, 120); x.lineTo(0, 120); x.fill();
+  x.fillStyle = '#58a24a'; x.fillRect(0, 98, 192, 22);
+  x.fillStyle = '#ebe3d4'; x.fillRect(28, 82, 34, 24); x.fillStyle = '#d9533a'; x.beginPath(); x.moveTo(22, 82); x.lineTo(45, 62); x.lineTo(68, 82); x.fill(); x.fillStyle = '#3a2a22'; x.fillRect(40, 92, 9, 14);
+  x.fillStyle = '#f3c9a5'; x.beginPath(); x.arc(124, 88, 11, 0, Math.PI * 2); x.fill(); x.fillStyle = '#2b2b2b'; x.fillRect(119, 85, 2, 3); x.fillRect(127, 85, 2, 3); x.fillStyle = '#3a2a22'; x.beginPath(); x.arc(124, 80, 11, Math.PI, 0); x.fill();
+  [[84, 108, '#ff6ac1'], [96, 112, '#ffe14d'], [100, 106, '#ffffff'], [160, 108, '#ff6ac1'], [172, 112, '#ffe14d']].forEach(([px, py, col]) => { x.fillStyle = col; x.beginPath(); x.arc(px, py, 3, 0, Math.PI * 2); x.fill(); });
+  sampleCv = c; return c;
+}
+export function drawFilterSample(cv, f, fx = 'none') {
+  const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); x.save(); x.translate(cv.width / 2, cv.height / 2);
+  const fake = { crop: { l: 0, r: 0, t: 0, b: 0 }, filter: f, fx, chroma: { on: false, color: '#00ff00', tol: 0.35 } };
+  drawSource(x, fake, sampleScene(), 192, 120, cv.width, cv.height, 0, 0.12, 1, 0.5, 0);
+  x.restore();
+}
+
+// 템플릿 미리보기 등에서 아이콘을 먼저 받아 두기
+export async function preloadIcons(list) {
+  if (!list.length) return;
+  try { await loadIcons([...new Set(list.map(x => x.id))]); } catch { return; }
+  await Promise.all(list.map(x => { const u = iconData(x.id, x.color); return u ? imgUrl(u).decode().catch(() => {}) : null; }));
 }

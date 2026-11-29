@@ -1,8 +1,9 @@
 // 오른쪽 속성 패널
 import { S, on, emit, commit, selClip, trackById, setSpeed, defFilter, RATIOS, mediaDur, isAV, projDur } from './store.js';
-import { requestDraw, seek, play, FX } from './engine.js';
+import { requestDraw, seek, play, FX, drawFilterSample } from './engine.js';
+import { FILTERS, FILTER_GROUPS, filterFromPreset } from './filters.js';
 import { iconData, loadIcons } from './iconify.js';
-import { ANIM_LIST, LOOP_LIST, KB_LIST, TRANSITIONS } from './motion.js';
+import { ANIM_LIST, LOOP_LIST, KB_LIST, TRANSITIONS, TEXT_ANIM_LIST } from './motion.js';
 import { OVERLAYS, BACKGROUNDS, PROC_BY_ID } from './procedural.js';
 import { icon } from './icons.js';
 import { h, clamp, fmtTime } from './ui.js';
@@ -67,18 +68,8 @@ function btn(t, f, cls = '') { return h('button', { class: 'btn sm ' + cls, oncl
 
 const BLENDS = [['source-over', '보통'], ['multiply', '곱하기'], ['screen', '스크린'], ['overlay', '오버레이'], ['darken', '어둡게'], ['lighten', '밝게'],
   ['color-dodge', '닷지'], ['color-burn', '번'], ['hard-light', '하드 라이트'], ['soft-light', '소프트 라이트'], ['difference', '차이'], ['exclusion', '제외'], ['hue', '색조'], ['saturation', '채도'], ['color', '색상'], ['luminosity', '광도']];
-const TEXT_ANIMS = [['none', '없음'], ['typewriter', '타자기'], ['words', '단어씩'], ['wave', '물결'], ['rainbow', '무지개'], ['jelly', '젤리'], ['glow', '빛나기']];
 
-export const FILTER_PRESETS = [
-  ['none', '원본', {}], ['bw', '흑백', { grayscale: 100, contrast: 110 }], ['vintage', '빈티지', { sepia: 45, contrast: 110, saturate: 80, temp: 20, vignette: 30 }],
-  ['warm', '따뜻하게', { temp: 40, saturate: 110 }], ['cool', '차갑게', { temp: -40, saturate: 95 }], ['vivid', '선명하게', { contrast: 120, saturate: 140 }],
-  ['drama', '드라마틱', { contrast: 145, saturate: 80, brightness: 95, vignette: 55 }], ['dream', '몽환', { brightness: 112, saturate: 120, blur: 1.5, contrast: 90 }],
-  ['retro', '레트로', { sepia: 25, hue: -15, saturate: 130, contrast: 95, temp: 25 }], ['noir', '누아르', { grayscale: 100, contrast: 160, brightness: 90, vignette: 60 }],
-  ['pastel', '파스텔', { brightness: 112, saturate: 65, contrast: 88 }], ['neon', '네온', { saturate: 220, contrast: 120, hue: 20 }],
-  ['sunset', '노을', { temp: 55, saturate: 125, contrast: 105, hue: -10 }], ['cinema', '시네마', { contrast: 118, saturate: 88, temp: -12, vignette: 35 }],
-  ['fadeout', '바랜 사진', { contrast: 78, brightness: 112, saturate: 80, sepia: 15 }], ['forest', '숲속', { hue: 25, saturate: 115, temp: -10 }],
-  ['bright', '화사하게', { brightness: 118, contrast: 105, saturate: 110 }], ['invert', '반전', { invert: 100 }], ['night', '야간', { brightness: 70, temp: -50, saturate: 70, contrast: 120 }],
-];
+
 
 const KIND_NAME = { video: '동영상', image: '사진', audio: '오디오', text: '텍스트', sticker: '이모지', shape: '도형', color: '배경', icon: '스티커·아이콘', overlay: '오버레이' };
 const activeTab = {};
@@ -94,8 +85,8 @@ function tabsFor(c) {
     range('밝기', c.filter, 'brightness', { min: 0, max: 200, unit: '%' }), range('색조 회전', c.filter, 'hue', { min: -180, max: 180, unit: '°' }),
     range('흐림', c.filter, 'blur', { min: 0, max: 40, step: 0.5 }), range('흑백', c.filter, 'grayscale', { min: 0, max: 100, unit: '%' })));
   switch (c.kind) {
-    case 'video': return [T('filter', 'filter', '필터', () => filterSection(c)), fx, transform, anim, trans, T('chroma', 'drop', '배경 제거', () => chromaSection(c)), timing, T('audio', 'volume', '오디오', () => audioSection(c))];
-    case 'image': return [T('filter', 'filter', '필터', () => filterSection(c)), fx, transform, anim, trans, T('chroma', 'drop', '배경 제거', () => chromaSection(c)), timing];
+    case 'video': return [T('filter', 'filter', '필터', () => filterSection(c)), T('adjust', 'adjust', '색 보정', () => adjustSection(c)), fx, transform, anim, trans, T('chroma', 'drop', '배경 제거', () => chromaSection(c)), timing, T('audio', 'volume', '오디오', () => audioSection(c))];
+    case 'image': return [T('filter', 'filter', '필터', () => filterSection(c)), T('adjust', 'adjust', '색 보정', () => adjustSection(c)), fx, transform, anim, trans, T('chroma', 'drop', '배경 제거', () => chromaSection(c)), timing];
     case 'audio': return [T('audio', 'volume', '오디오', () => audioSection(c)), timing];
     case 'text': return [T('text', 'text', '텍스트', () => textSection(c)), transform, anim, trans, lite, timing];
     case 'sticker': return [T('sticker', 'sticker', '이모지', () => sec('이모지', true,
@@ -197,11 +188,16 @@ function chromaSection(c) {
     h('p', { class: 'muted small' }, '초록·파란 천 앞에서 찍은 영상의 배경을 투명하게 만들어요. 아래 트랙에 다른 배경을 깔아 보세요.'));
 }
 function fxSection(c) {
-  return sec('', true, h('div', { class: 'fx-grid' }, FX.map(([v, t]) => h('button', { class: 'fx-chip' + ((c.fx || 'none') === v ? ' on' : ''), onclick: e => {
-    c.fx = v; e.currentTarget.parentNode.querySelectorAll('.fx-chip').forEach(x => x.classList.toggle('on', x === e.currentTarget)); live(); done();
-  } }, t))), h('p', { class: 'muted small' }, '효과는 필터·색 보정과 함께 겹쳐서 쓸 수 있어요.'));
-}
-function iconSection(c) {
+  const byCat = {};
+  for (const [id, name, cat] of FX) (byCat[cat] ||= []).push({ id, name });
+  const kids = [];
+  for (const [cat, items] of Object.entries(byCat)) {
+    kids.push(h('div', { class: 'sub-cat' }, cat));
+    kids.push(thumbGrid(items, c.fx || 'none', id => { c.fx = id; live(); done(); }, id => 'x:' + id, (cv, it) => drawFilterSample(cv, defFilter(), it.id), 'filter-grid'));
+  }
+  kids.push(h('p', { class: 'muted small' }, `효과 ${FX.length - 1}종 · 필터·색 보정과 함께 겹쳐서 쓸 수 있어요.`));
+  return sec('', true, ...kids);
+}function iconSection(c) {
   const I = c.icon;
   const multi = /^(fluent-emoji|noto|flat-color-icons)/.test(I.id);
   return sec('', true,
@@ -226,7 +222,7 @@ function textSection(c) {
       range('크기', T, 'size', { min: 10, max: 500 }), color('글자 색', T, 'color'),
       range('자간', T, 'spacing', { min: -10, max: 80 }), range('줄 간격', T, 'lineH', { min: 0.8, max: 3, step: 0.05 })),
     sec('글자 효과', false,
-      h('div', { class: 'rl-block' }, '글자 애니메이션'), chips(TEXT_ANIMS, T.anim, v => (T.anim = v)),
+      h('div', { class: 'rl-block' }, '글자 애니메이션'), groupedChips(TEXT_ANIM_LIST, T.anim, v => (T.anim = v)),
       range('외곽선', T, 'stroke', { min: 0, max: 30 }), color('외곽선 색', T, 'strokeColor'),
       range('그림자', T, 'shadow', { min: 0, max: 80 }), color('그림자 색', T, 'shadowColor'),
       toggle('배경 상자', T, 'bg'), color('상자 색', T, 'bgColor'), range('상자 투명도', T, 'bgAlpha', { min: 0, max: 100, mul: 100, unit: '%' }),
@@ -282,29 +278,55 @@ function transformSection(c) {
   return sec('위치·크기', c.kind !== 'video', ...kids);
 }
 
-function filterSection(c) {
-  const grid = h('div', { class: 'filter-grid' });
-  for (const [id, name, vals] of FILTER_PRESETS) {
-    grid.append(h('button', { class: 'fchip' + (c.preset === id ? ' on' : ''), onclick: () => {
-      c.preset = id; c.filter = Object.assign(defFilter(), vals); live(); done(); render();
-    } }, h('div', { class: 'fsw', style: { filter: cssPreview(Object.assign(defFilter(), vals)) } }), h('small', {}, name)));
+const thumbCache = new Map();
+function thumbUrl(key, draw) {
+  if (thumbCache.has(key)) return thumbCache.get(key);
+  const cv = document.createElement('canvas'); cv.width = 112; cv.height = 70;
+  draw(cv); const u = cv.toDataURL('image/jpeg', 0.72); thumbCache.set(key, u); return u;
+}
+// 썸네일 격자: 처음 보일 때 조금씩 나눠서 그림 (화면이 멈추지 않게)
+function thumbGrid(items, cur, pick, keyOf, draw, cls = 'filter-grid') {
+  const grid = h('div', { class: cls });
+  const imgs = [];
+  for (const it of items) {
+    const id = it.id;
+    const img = h('img', { class: 'fsw-img', alt: '' });
+    imgs.push([img, id, it]);
+    grid.append(h('button', { class: 'fchip' + (cur === id ? ' on' : ''), title: it.name, onclick: e => { grid.querySelectorAll('.fchip').forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); pick(id, it); } }, h('div', { class: 'fsw' }, img), h('small', {}, it.name)));
   }
+  let i = 0;
+  const step = () => { const t0 = performance.now(); while (i < imgs.length && performance.now() - t0 < 12) { const [img, id, it] = imgs[i++]; img.src = thumbUrl(keyOf(id), cv => draw(cv, it)); } if (i < imgs.length && grid.isConnected !== false) setTimeout(step, 16); };
+  setTimeout(step, 0);
+  return grid;
+}
+const fState = { q: '', group: '전체' };
+function filterSection(c) {
+  const amt = c.presetAmt ?? 100;
+  const items = () => FILTERS.filter(f => (fState.group === '전체' || f.group === fState.group) && (!fState.q || f.name.includes(fState.q)));
+  const holder = h('div', {});
+  const draw = () => {
+    holder.innerHTML = '';
+    const q = h('input', { class: 'inp', type: 'search', placeholder: '필터 검색 (예: 따뜻, 흑백, 필름)', value: fState.q, oninput: e => { fState.q = e.target.value; draw(); const el = holder.querySelector('input'); el?.focus(); el?.setSelectionRange(fState.q.length, fState.q.length); } });
+    holder.append(q, h('div', { class: 'chips scroll' }, ['전체', ...FILTER_GROUPS].map(g => h('button', { class: 'chip' + (fState.group === g ? ' on' : ''), onclick: () => { fState.group = g; draw(); } }, g))));
+    holder.append(thumbGrid(items(), c.preset || 'none', id => { c.preset = id; c.presetAmt = c.presetAmt ?? 100; c.filter = filterFromPreset(id, c.presetAmt); live(); done(); render(); }, id => 'f:' + id, (cv, it) => drawFilterSample(cv, filterFromPreset(it.id, 100))));
+    if (!items().length) holder.append(h('p', { class: 'muted small' }, '찾는 필터가 없어요.'));
+  };
+  draw();
+  const amtRow = c.preset && c.preset !== 'none' ? range('강도', c, 'presetAmt', { min: 0, max: 150, unit: '%', set: v => { c.presetAmt = v; c.filter = filterFromPreset(c.preset, v); } }) : null;
+  return sec('', true, amtRow, holder, h('p', { class: 'muted tiny' }, `필터 ${FILTERS.length}종 · 세밀한 조절은 "색 보정" 탭에서 해요.`));
+}
+function adjustSection(c) {
   const f = c.filter;
-  return h('div', {},
-    sec('필터', true, grid),
-    sec('색 보정', false,
-      range('밝기', f, 'brightness', { min: 0, max: 200, unit: '%' }), range('대비', f, 'contrast', { min: 0, max: 200, unit: '%' }),
-      range('채도', f, 'saturate', { min: 0, max: 300, unit: '%' }), range('색 온도', f, 'temp', { min: -100, max: 100 }),
-      range('색조 회전', f, 'hue', { min: -180, max: 180, unit: '°' }), range('흐림', f, 'blur', { min: 0, max: 40, step: 0.5 }),
-      range('흑백', f, 'grayscale', { min: 0, max: 100, unit: '%' }), range('세피아', f, 'sepia', { min: 0, max: 100, unit: '%' }),
-      range('반전', f, 'invert', { min: 0, max: 100, unit: '%' }), range('비네팅', f, 'vignette', { min: 0, max: 100, unit: '%' }),
-      btns(btn('보정 초기화', () => { c.filter = defFilter(); c.preset = 'none'; live(); done(); render(); }))));
+  return sec('', true,
+    h('div', { class: 'rl-block' }, '밝기·색'),
+    range('밝기', f, 'brightness', { min: 0, max: 200, unit: '%' }), range('대비', f, 'contrast', { min: 0, max: 200, unit: '%' }), range('채도', f, 'saturate', { min: 0, max: 300, unit: '%' }),
+    range('색 온도', f, 'temp', { min: -100, max: 100 }), range('색조 회전', f, 'hue', { min: -180, max: 180, unit: '°' }),
+    h('div', { class: 'rl-block' }, '색 입히기'), range('입히는 정도', f, 'tint', { min: 0, max: 100, unit: '%' }), color('입힐 색', f, 'tintColor'),
+    h('div', { class: 'rl-block' }, '질감·분위기'),
+    range('바랜 느낌', f, 'fade', { min: 0, max: 100, unit: '%' }), range('필름 알갱이', f, 'grain', { min: 0, max: 100, unit: '%' }), range('비네팅', f, 'vignette', { min: 0, max: 100, unit: '%' }), range('흐림', f, 'blur', { min: 0, max: 40, step: 0.5 }),
+    range('흑백', f, 'grayscale', { min: 0, max: 100, unit: '%' }), range('세피아', f, 'sepia', { min: 0, max: 100, unit: '%' }), range('반전', f, 'invert', { min: 0, max: 100, unit: '%' }),
+    btns(btn('보정 초기화', () => { c.filter = defFilter(); c.preset = 'none'; c.presetAmt = 100; live(); done(); render(); })));
 }
-function cssPreview(f) {
-  const p = [`brightness(${f.brightness}%)`, `contrast(${f.contrast}%)`, `saturate(${f.saturate}%)`, `hue-rotate(${f.hue}deg)`, `grayscale(${f.grayscale}%)`, `sepia(${f.sepia + Math.max(0, f.temp) * 0.4}%)`, `invert(${f.invert}%)`];
-  return p.join(' ');
-}
-
 function animSection(c) {
   const kids = [
     h('div', { class: 'rl-block' }, '나타날 때'), groupedChips(ANIM_LIST, c.animIn, v => (c.animIn = v)),
@@ -351,10 +373,10 @@ function projectPanel() {
   );
 }
 
-const loadedFonts = new Set();
-export async function ensureFont(f) {
-  if (loadedFonts.has(f)) return;
-  loadedFonts.add(f);
-  try { await document.fonts.load(`400 40px "${f}"`, '가A'); await document.fonts.load(`800 40px "${f}"`, '가A'); } catch {}
-  requestDraw();
+const fontPromises = new Map();
+export function ensureFont(f) {
+  if (!fontPromises.has(f)) {
+    fontPromises.set(f, (async () => { try { await document.fonts.load(`400 40px "${f}"`, '가A'); await document.fonts.load(`800 40px "${f}"`, '가A'); } catch {} requestDraw(); })());
+  }
+  return fontPromises.get(f);
 }

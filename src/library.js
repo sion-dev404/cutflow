@@ -4,13 +4,14 @@ import { h, toast, fmtTime, confirmBox } from './ui.js';
 import { importFiles, deleteMedia, addBlob, canRecord, startRecording } from './media.js';
 import { addMediaClip, addElement } from './actions.js';
 import { SFX, BGM, makeSfx, makeBgm } from './sounds.js';
-import { FONT_STACK, shapePath } from './engine.js';
+import { FONT_STACK } from './engine.js';
+import { SHAPE_LIST, SHAPE_META, shapePath } from './shapes.js';
 import { icon } from './icons.js';
 import { renderStock } from './stock.js';
 import { renderCaptionTab } from './captions.js';
+import { renderTemplateTab, renderTextTab } from './lib_catalog.js';
 import { renderOverlayTab, renderBgTab, renderTransitionTab, addOverlay, applyTransitionToClip } from './lib_fx.js';
 import { OVERLAYS } from './procedural.js';
-import { TEMPLATES, applyTemplate, drawTemplate } from './templates.js';
 import { ensureFont } from './inspector.js';
 
 export const FONTS = [
@@ -89,11 +90,9 @@ const GRADS = [
   ['#ff512f', '#dd2476'], ['#1d976c', '#93f9b9'], ['#141e30', '#243b55'], ['#f7971e', '#ffd200'],
 ];
 
-export const SHAPES = [
-  ['rect', '사각형'], ['round', '둥근 사각'], ['circle', '원'], ['ring', '고리'], ['triangle', '삼각형'], ['diamond', '마름모'],
-  ['hexagon', '육각형'], ['star', '별'], ['heart', '하트'], ['arrow', '화살표'], ['line', '선'], ['bubble', '말풍선'],
-  ['plus', '더하기'], ['frame', '테두리'], ['progress', '진행 막대'],
-];
+export const SHAPES = SHAPE_LIST.map(x => [x.id, x.name]);
+const SHAPE_CATS = [...new Set(SHAPE_LIST.map(x => x.cat))];
+const shState = { cat: '전체' };
 
 let panel, activeTab = 'media', collapsed = false;
 const sub = { audio: 'basic', sticker: 'online', graphic: 'icon' };
@@ -149,13 +148,13 @@ function addText(p, opt) {
   return addElement('text', { text: t, dur: 4, ...rest }, opt);
 }
 function addShape(type, opt) {
-  const ex = { shape: { type } };
-  if (type === 'line') ex.shape.h = 60, ex.shape.w = 600;
-  if (type === 'arrow') ex.shape.w = 500, ex.shape.h = 260;
-  const P = S.project, u = Math.min(P.w, P.h) / 1080;
+  const meta = SHAPE_META[type] || {}, P = S.project, u = Math.min(P.w, P.h) / 1080;
+  const ex = { shape: { type, w: meta.w || 400, h: meta.h || 400 } };
+  if (meta.line) ex.shape.strokeW = 14;
+  if (['frame', 'frameRound', 'frameDouble', 'corners', 'polaroid', 'filmstrip', 'vignetteFrame'].includes(type)) Object.assign(ex.shape, { w: P.w / u, h: P.h / u, fill: '#ffffff' });
   if (type === 'progress') Object.assign(ex, { shape: { type, w: P.w / u, h: 20, fill: '#ff3d71' }, y: 1 - 10 / P.h });
-  if (type === 'frame') Object.assign(ex, { shape: { type, w: P.w / u, h: P.h / u, fill: '#ffffff' } });
-  if (type === 'bubble') ex.shape.fill = '#ffffff', ex.shape.w = 600, ex.shape.h = 380;
+  if (type === 'bubble' || type === 'bubbleR' || type === 'bubbleOval' || type === 'cloudBubble' || type === 'thought' || type === 'shout' || type === 'note') ex.shape.fill = '#ffffff';
+  if (type === 'filmstrip') ex.shape.fill = '#111111';
   return addElement('shape', ex, opt);
 }
 
@@ -170,8 +169,8 @@ function renderTab() {
   panel.append(h('div', { class: 'lib-title' }, h('span', {}, TABS.find(t => t[0] === activeTab)[2]),
     h('button', { class: 'icon-btn sm lib-hide', title: '패널 접기', onclick: () => setCollapsed(true) }, icon('close', 18))));
   ({
-    media: tabMedia, record: tabRecord, template: tabTemplate, video: () => renderStock(panel, 'video'), photo: () => renderStock(panel, 'photo'),
-    audio: tabAudio, caption: () => renderCaptionTab(panel, renderTab), text: tabText, sticker: tabSticker, graphic: tabGraphic, overlay: () => renderOverlayTab(panel, renderTab), bg: () => renderBgTab(panel, renderTab, drag), transition: () => renderTransitionTab(panel, renderTab),
+    media: tabMedia, record: tabRecord, template: () => renderTemplateTab(panel, renderTab), video: () => renderStock(panel, 'video'), photo: () => renderStock(panel, 'photo'),
+    audio: tabAudio, caption: () => renderCaptionTab(panel, renderTab), text: () => renderTextTab(panel, renderTab, { TEXT_PRESETS, addText }), sticker: tabSticker, graphic: tabGraphic, overlay: () => renderOverlayTab(panel, renderTab), bg: () => renderBgTab(panel, renderTab, drag), transition: () => renderTransitionTab(panel, renderTab),
   })[activeTab]();
 }
 
@@ -250,35 +249,7 @@ async function stopRec() {
   if (m) { addMediaClip(m); toast('녹화본을 추가했어요'); }
 }
 
-function tabTemplate() {
-  panel.append(h('p', { class: 'muted small' }, '누르면 지금 재생 위치에 들어가요. 글자와 색은 마음대로 바꾸세요.'));
-  const g = h('div', { class: 'tpl-grid' });
-  const P = S.project;
-  for (const tp of TEMPLATES) {
-    const cv = h('canvas', { width: 240, height: Math.round(240 * P.h / P.w) });
-    g.append(h('button', { class: 'tpl-card', onclick: () => applyTemplate(tp) }, h('div', { class: 'tpl-thumb' }, cv), h('small', {}, tp.name)));
-    drawTemplate(cv, tp);
-    setTimeout(() => drawTemplate(cv, tp), 900);
-    setTimeout(() => drawTemplate(cv, tp), 2500);
-  }
-  panel.append(g);
-}
 
-function tabText() {
-  const grid = h('div', { class: 'preset-grid' });
-  TEXT_PRESETS.forEach((p, i) => {
-    const t = p.t;
-    const st = {
-      fontFamily: FONT_STACK(t.font || 'Noto Sans KR'), fontWeight: t.bold === false ? 400 : 800,
-      color: t.color && !t.color.includes('rgba(0,0,0,0)') ? t.color : '#ffffff', fontStyle: t.italic ? 'italic' : 'normal',
-      background: t.bg ? t.bgColor || '#000' : 'transparent', borderRadius: t.bg ? '10px' : 0, padding: t.bg ? '2px 8px' : 0,
-      WebkitTextStroke: t.stroke ? `1px ${t.strokeColor || '#000'}` : '', textShadow: t.shadow ? `0 0 6px ${t.shadowColor || '#000'}` : '',
-    };
-    grid.append(drag(h('button', { class: 'preset-card', onclick: () => addText(p) },
-      h('div', { class: 'pv' }, h('span', { style: st }, t.content.split('\n')[0].slice(0, 12))), h('small', {}, p.name)), { type: 'text', i }));
-  });
-  panel.append(h('button', { class: 'btn primary big', onclick: () => addText({ t: {} }) }, icon('plus', 18), '텍스트 추가'), section('텍스트 스타일', grid));
-}
 
 function tabSticker() {
   panel.append(seg('sticker', [['online', '스티커 1만여 개'], ['emoji', '기본 이모지']]));
@@ -299,18 +270,23 @@ function tabSticker() {
 }
 
 function tabGraphic() {
-  panel.append(seg('graphic', [['icon', '아이콘 4만여 개'], ['shape', '도형']]));
+  panel.append(seg('graphic', [['icon', '아이콘 4만여 개'], ['shape', `도형 ${SHAPE_LIST.length}종`]]));
   if (sub.graphic === 'icon') return renderStock(panel, 'icon');
+  panel.append(h('div', { class: 'chips scroll' }, ['전체', ...SHAPE_CATS].map(c => h('button', { class: 'chip' + (shState.cat === c ? ' on' : ''), onclick: () => { shState.cat = c; renderTab(); } }, c))));
   const g = h('div', { class: 'shape-grid' });
-  for (const [type, name] of SHAPES) {
-    const cv = h('canvas', { width: 80, height: 60 });
+  for (const sh of SHAPE_LIST.filter(x => shState.cat === '전체' || x.cat === shState.cat)) {
+    const cv = h('canvas', { width: 96, height: 72 });
     const x = cv.getContext('2d');
-    x.translate(40, 30);
-    shapePath(x, type, type === 'line' || type === 'progress' ? 64 : 48, type === 'line' ? 20 : type === 'progress' ? 12 : 44, 0.6, 1);
-    x.fillStyle = '#5b3fe4'; x.fill('evenodd');
-    g.append(drag(h('button', { class: 'shape-card', onclick: () => addShape(type) }, cv, h('small', {}, name)), { type: 'shape', shape: type }));
+    x.translate(48, 36);
+    const big = Math.max(sh.w || 400, sh.h || 400), sc = 56 / big;
+    const w = (sh.w || 400) * sc * (sh.id === 'progress' ? 0.05 : 1), hh = (sh.h || 400) * sc * (sh.id === 'progress' ? 1 : 1);
+    const isFrame = ['frame', 'frameRound', 'frameDouble', 'corners', 'polaroid', 'filmstrip', 'vignetteFrame'].includes(sh.id);
+    shapePath(x, sh.id, isFrame ? 80 : sh.id === 'progress' ? 70 : w * (64 / 56), isFrame ? 56 : sh.id === 'progress' ? 8 : hh * (64 / 56), 0.6, 1);
+    if (sh.line) { x.strokeStyle = '#5b3fe4'; x.lineWidth = 3; x.lineCap = 'round'; if (sh.dash) x.setLineDash(sh.dash.map(d => d / 8)); x.stroke(); }
+    else { x.fillStyle = '#5b3fe4'; x.fill('evenodd'); }
+    g.append(drag(h('button', { class: 'shape-card', title: sh.name, onclick: () => addShape(sh.id) }, cv, h('small', {}, sh.name)), { type: 'shape', shape: sh.id }));
   }
-  panel.append(g, h('p', { class: 'muted small' }, '진행 막대는 클립 길이에 맞춰 차오르는 애니메이션이 들어가요.'));
+  panel.append(g, h('p', { class: 'muted small' }, '추가한 뒤 오른쪽에서 색·크기·테두리를 바꿀 수 있어요. 진행 막대는 클립 길이에 맞춰 차올라요.'));
 }
 
 function tabBg() {

@@ -127,7 +127,7 @@ export function newProject(ratio = '16:9') {
   };
 }
 
-export const defFilter = () => ({ brightness: 100, contrast: 100, saturate: 100, hue: 0, blur: 0, grayscale: 0, sepia: 0, invert: 0, temp: 0, vignette: 0 });
+export const defFilter = () => ({ brightness: 100, contrast: 100, saturate: 100, hue: 0, blur: 0, grayscale: 0, sepia: 0, invert: 0, temp: 0, vignette: 0, tint: 0, tintColor: '#ff8800', fade: 0, grain: 0 });
 
 export function makeClip(kind, extra = {}) {
   const c = {

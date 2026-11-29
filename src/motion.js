@@ -220,3 +220,11 @@ export function applyReveal(ctx, rv, w, h) {
   }
   ctx.clip();
 }
+
+export const TEXT_ANIM_LIST = [
+  A('none', '없음', '기본'), A('typewriter', '타자기', '나타나기'), A('words', '단어씩', '나타나기'), A('riseChars', '글자 떠오르기', '나타나기'), A('fadeChars', '글자 페이드', '나타나기'),
+  A('popChars', '글자 톡', '나타나기'), A('dropChars', '글자 떨어지기', '나타나기'), A('flipChars', '글자 뒤집기', '나타나기'), A('blurChars', '글자 번지기', '나타나기'), A('scramble', '글자 섞였다 맞춰짐', '나타나기'),
+  A('spinChars', '글자 회전', '나타나기'), A('zoomChars', '글자 줌', '나타나기'), A('slideChars', '글자 슬라이드', '나타나기'),
+  A('wave', '물결', '계속'), A('rainbow', '무지개', '계속'), A('jelly', '젤리', '계속'), A('glow', '빛나기', '계속'), A('shakeChars', '덜덜', '계속'), A('strobeColor', '색 번쩍', '계속'),
+  A('neonFlicker', '네온 깜빡', '계속'), A('heartbeat', '두근두근', '계속'), A('karaoke', '노래방 색칠', '계속'),
+];
