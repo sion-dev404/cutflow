@@ -898,3 +898,14 @@ export async function preloadIcons(list) {
   try { await loadIcons([...new Set(list.map(x => x.id))]); } catch { return; }
   await Promise.all(list.map(x => { const u = iconData(x.id, x.color); return u ? imgUrl(u).decode().catch(() => {}) : null; }));
 }
+
+// 내보내기 전에 사진·아이콘을 모두 읽어 둠 (안 그러면 빠르게 그리는 앞쪽 프레임에서 사진이 빠질 수 있어요)
+export async function preloadAllImages() {
+  const P = S.project; if (!P) return;
+  const tasks = [];
+  for (const c of P.clips) {
+    if (c.kind === 'image') { const im = imgFor(c.mediaId); if (im && !(im.complete && im.naturalWidth)) tasks.push(im.decode().catch(() => new Promise(r => { im.onload = r; im.onerror = r; setTimeout(r, 6000); }))); }
+  }
+  await Promise.all(tasks);
+  await preloadIcons(P.clips.filter(c => c.kind === 'icon').map(c => c.icon));
+}

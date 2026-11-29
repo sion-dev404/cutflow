@@ -169,6 +169,49 @@ async function transcribe(req, env, me) {
   return json(req, { language: r.transcription_info && r.transcription_info.language || lang || '', text: r.text || '', segments });
 }
 
+// AI 문구: 졸업 영상에 들어갈 글(제목·편지·한마디·사진 설명)을 한국어로 써 줌. 학생 이름은 받지도 보내지도 않음.
+const DAILY_AI_TEXT = 30;
+const TEXT_MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/zai-org/glm-4.7-flash'];
+async function aiGraduation(req, env, me) {
+  if (!env.AI) throw new HttpError(503, 'AI 기능이 아직 연결되지 않았어요.');
+  const b = await body(req, 4000);
+  const clean = (v, n) => String(v || '').replace(/[\r\n<>{}\`]/g, ' ').trim().slice(0, n);
+  const school = clean(b.school, 40) || '우리 초등학교', grade = clean(b.grade, 30) || '6학년';
+  const tone = ['따뜻하게', '웃기게', '감동적으로', '깔끔하게'].includes(b.tone) ? b.tone : '따뜻하게';
+  const count = Math.max(0, Math.min(60, Math.floor(+b.count || 0)));
+  const day = 't:' + new Date().toISOString().slice(0, 10);
+  let used = 0, quotaOk = true;
+  try { used = (await env.DB.prepare('SELECT seconds FROM ai_usage WHERE user_id = ? AND day = ?').bind(me.id, day).first('seconds')) || 0; } catch { quotaOk = false; }
+  if (quotaOk && used >= DAILY_AI_TEXT) throw new HttpError(429, '오늘 AI 문구를 쓸 수 있는 횟수(30번)를 모두 썼어요. 내일 다시 해 주세요.');
+  const sys = '너는 한국 초등학교 졸업 축하 영상에 들어갈 문구를 쓰는 작가야. 아이들과 학부모가 볼 영상이므로 따뜻하고 예의 바르며 쉬운 말을 써. 반드시 JSON 객체 하나만 출력하고 다른 글은 쓰지 마.';
+  const user = '학교: ' + school + '\n학년·반: ' + grade + '\n분위기: ' + tone + '\n사진 수: ' + count + '\n\n다음 키를 가진 JSON만 출력해.\n'
+    + '{"title": "영상 제목, 14자 이내", "subtitle": "부제목, 28자 이내", "teacher": "선생님께 드리는 글 2~3문장, 120자 이내", "friends": "친구들에게 건네는 말 2문장, 100자 이내", "ending": "마지막 한 줄, 22자 이내", "captions": [사진마다 어울리는 짧은 한 줄 ' + count + '개, 각 14자 이내, 서로 다르게]}\n'
+    + '실제 사람 이름은 쓰지 말고 우리, 친구들, 선생님처럼 표현해. 따옴표 안에 줄바꿈을 넣지 마.';
+  let text = '', lastErr = null;
+  for (const model of TEXT_MODELS) {
+    try {
+      const r = await env.AI.run(model, { messages: [{ role: 'system', content: sys }, { role: 'user', content: user }], max_tokens: 1800, temperature: 0.8 });
+      text = (r && (r.response || (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content))) || '';
+      if (typeof text !== 'string') text = JSON.stringify(text);
+      if (text.includes('{')) break;
+    } catch (e) { lastErr = e; console.error('ai text', model, e && e.message); }
+  }
+  const m = text.match(/\{[\s\S]*\}/);
+  let j = null;
+  try { j = m ? JSON.parse(m[0]) : null; } catch { j = null; }
+  if (!j) { console.error('ai parse fail', lastErr && lastErr.message, text.slice(0, 200)); throw new HttpError(502, 'AI가 문구를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.'); }
+  const str = (v, n, d) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : d);
+  let caps = Array.isArray(j.captions) ? j.captions.map(x => str(x, 24, '')).filter(Boolean) : [];
+  const fallback = ['함께한 소중한 순간', '웃음이 가득했던 날', '우리의 6년', '잊지 못할 추억', '모두 힘내자!', '고마워, 친구들'];
+  while (caps.length < count) caps.push(fallback[caps.length % fallback.length]);
+  if (quotaOk) { try { await env.DB.prepare('INSERT INTO ai_usage (user_id, day, seconds) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET seconds = seconds + 1').bind(me.id, day).run(); } catch {} }
+  return json(req, {
+    title: str(j.title, 24, '졸업을 축하합니다'), subtitle: str(j.subtitle, 40, school + ' ' + grade),
+    teacher: str(j.teacher, 220, '선생님, 6년 동안 가르쳐 주셔서 감사합니다.'), friends: str(j.friends, 180, '친구들아, 함께해서 행복했어. 중학교에서도 응원할게!'),
+    ending: str(j.ending, 32, '졸업을 진심으로 축하합니다'), captions: caps.slice(0, count),
+  });
+}
+
 const validId = id => /^[A-Za-z0-9_-]{4,40}$/.test(id);
 
 async function route(req, env) {
@@ -185,6 +228,7 @@ async function route(req, env) {
 
   const me = await auth(req, env);
   if (p === '/api/transcribe' && m === 'POST') return transcribe(req, env, me);
+  if (p === '/api/ai/graduation' && m === 'POST') return aiGraduation(req, env, me);
   if (p === '/api/auth/logout' && m === 'POST') {
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(me.tokenHash).run();
     return json(req, { ok: true });

@@ -136,6 +136,9 @@ const M = (root, type) => ({ maj: [0, 4, 7, 11], min: [0, 3, 7, 10], dom: [0, 4,
 const C = (...xs) => xs.map(([r, t]) => M(r, t));
 const B = (id, name, cat, desc, cfg) => ({ id, name, cat, desc, cfg });
 export const BGM2 = [
+  B('gradmarch', '졸업식 행진곡', '졸업·감동', '희망차게 걸어 나가는 졸업식', { bpm: 92, prog: C([60, 'maj'], [65, 'maj'], [67, 'dom'], [60, 'maj']), drums: 'march', bass: 'root', pad: { type: 'triangle', cut: 2000, vol: 0.04 }, arp: { type: 'sine', vol: 0.12, rate: 0.5, oct: 12, pluck: true }, lead: { type: 'triangle', vol: 0.08, density: 0.5, oct: 12 } }),
+  B('gradpiano', '졸업 감동 피아노', '졸업·감동', '눈물 나게 따뜻한 피아노', { bpm: 68, prog: C([62, 'maj'], [59, 'min'], [67, 'maj'], [64, 'min']), drums: 'none', bass: 'sub', pad: { type: 'triangle', cut: 1600, vol: 0.045 }, arp: { type: 'sine', vol: 0.15, rate: 1, oct: 0, pluck: true } }),
+  B('gradalbum', '추억 앨범', '졸업·감동', '사진을 넘겨 보는 따뜻한 오후', { bpm: 86, prog: C([60, 'maj'], [57, 'min'], [65, 'maj'], [67, 'dom']), drums: 'half', bass: 'root', pad: { type: 'triangle', cut: 1800, vol: 0.035 }, arp: { type: 'triangle', vol: 0.12, rate: 0.5, oct: 0, pluck: true } }),
   B('summerpop', '썸머 팝', '밝고 경쾌', '청량한 여름 느낌', { bpm: 122, prog: C([60, 'maj'], [67, 'maj'], [69, 'min'], [65, 'maj']), drums: 'four', bass: 'eighth', pad: { type: 'sawtooth', cut: 1800, vol: 0.03 }, arp: { type: 'triangle', vol: 0.1, rate: 0.5, oct: 12 } }),
   B('futurepop', '퓨처 팝', '밝고 경쾌', '반짝이는 신스 팝', { bpm: 112, prog: C([65, 'maj'], [62, 'min'], [67, 'sus'], [60, 'maj']), drums: 'four', bass: 'offbeat', pad: { type: 'square', cut: 1400, vol: 0.025 }, arp: { type: 'sawtooth', vol: 0.05, rate: 0.25, oct: 12, lp: 3500 } }),
   B('acoustic', '어쿠스틱 데이', '밝고 경쾌', '기타 스트럼 느낌', { bpm: 104, prog: C([62, 'maj'], [67, 'maj'], [64, 'min'], [67, 'dom']), drums: 'half', bass: 'root', pad: { type: 'triangle', cut: 1500, vol: 0.03 }, arp: { type: 'triangle', vol: 0.13, rate: 0.5, oct: 0, pluck: true } }),

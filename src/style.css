@@ -536,3 +536,40 @@ p.t-center { margin: 2px 0; }
 .font-row.on { background: var(--acc-w); border-color: var(--acc-line); }
 .font-sample { font-size: 24px; line-height: 1.3; }
 .font-row small { color: var(--mut); font-size: 11.5px; }
+
+/* ---------- 졸업 영상 마법사 ---------- */
+.wz-banner { display: flex; align-items: center; gap: 16px; background: var(--panel); border: 1.5px solid var(--acc-line); border-radius: 14px; padding: 16px 18px; margin-bottom: 24px; color: var(--fg); text-decoration: none; box-shadow: 0 4px 16px rgba(91, 63, 228, .08); }
+.wz-banner:hover { border-color: var(--acc); text-decoration: none; }
+.wz-banner div { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.wz-banner b { font-size: 18px; } .wz-banner small { color: var(--mut); font-size: 13px; }
+.wz-banner-ic { width: 58px; height: 58px; border-radius: 14px; display: grid; place-items: center; background: var(--acc-w); color: var(--acc); flex-shrink: 0; }
+.wz { min-height: 100%; background: var(--bg); padding-bottom: 90px; }
+.wz-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.wz-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--acc); }
+.wz-steps { display: flex; gap: 6px; max-width: 900px; margin: 14px auto 0; padding: 0 16px; overflow-x: auto; }
+.wz-step { flex: 1; min-width: 92px; display: flex; align-items: center; gap: 6px; border: 1px solid var(--line2); background: var(--panel); border-radius: 999px; padding: 7px 12px; color: var(--mut); font-size: 13px; }
+.wz-step b { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--soft); font-size: 12px; }
+.wz-step.on { border-color: var(--acc); color: var(--acc); background: var(--acc-w); font-weight: 700; } .wz-step.on b { background: var(--acc); color: #fff; }
+.wz-step.done b { background: var(--ok); color: #fff; }
+.wz-body { max-width: 900px; margin: 14px auto; padding: 0 16px; }
+.wz-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; }
+.wz-card h2 { margin: 0 0 4px; font-size: 20px; } .wz-card > p { margin: 2px 0 14px; }
+.wz-field { display: flex; flex-direction: column; gap: 5px; margin: 14px 0; } .wz-lbl { font-weight: 600; font-size: 13.5px; }
+.pal-row.big .pal-dot { width: 32px; height: 32px; }
+.wz-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 2px dashed var(--acc-line); background: var(--acc-w); border-radius: 14px; padding: 28px 12px; color: var(--acc); cursor: pointer; text-align: center; }
+.wz-drop small { color: var(--mut); }
+.wz-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 14px 0 8px; }
+.wz-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.wz-photo { position: relative; border: 1px solid var(--line); border-radius: 10px; padding: 6px; background: var(--soft); display: flex; flex-direction: column; gap: 5px; }
+.wz-photo img, .wz-photo video { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 7px; background: #222; }
+.wz-no { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); color: #fff; border-radius: 6px; font-size: 11px; padding: 1px 6px; }
+.inp.sm { min-height: 30px; padding: 4px 8px; font-size: 12.5px; }
+.wz-ph-act { display: flex; gap: 4px; justify-content: flex-end; } .wz-ph-act .mini:first-child .ic { transform: rotate(180deg); }
+.wz-ai { background: var(--acc-w); border: 1px solid var(--acc-line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.wz-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 14px; }
+.wz-sum div { background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; font-size: 12px; color: var(--mut); } .wz-sum b { font-size: 15px; color: var(--fg); }
+.wz-foot { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; gap: 10px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); z-index: 6; }
+.big-btn { min-height: 46px; padding: 10px 26px; font-size: 15px; }
+.wz-go { width: 100%; margin: 10px 0; }
+.audio-row.sel { border-color: var(--acc); background: var(--acc-w); }
+@media (max-width: 600px) { .wz-banner { flex-wrap: wrap; } .wz-banner .btn { width: 100%; } .wz-card { padding: 16px; } }

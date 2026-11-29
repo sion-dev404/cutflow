@@ -13,6 +13,7 @@ import { h, $, fmtTime, toast, confirmBox, promptBox } from './ui.js';
 import { projDur, setSaveHook } from './store.js';
 import { auth, loggedIn, openAuth, openAccount, cloudList, pullProject, deleteCloud, queuePush, flush } from './cloud.js';
 import { privacyDoc, termsDoc } from './docs.js';
+import { showWizard } from './wizard.js';
 import { restoreGenerated } from './library.js';
 
 setSaveHook(p => queuePush(p));
@@ -81,6 +82,7 @@ async function showHome() {
   app.append(h('div', { class: 'home' },
     h('header', { class: 'home-head' }, logo(true), h('div', { class: 'head-r' }, authChip())),
     h('main', { class: 'home-main' },
+      h('a', { class: 'wz-banner', href: '#/graduation' }, h('span', { class: 'wz-banner-ic' }, icon('graduation', 34)), h('div', {}, h('b', {}, '졸업 영상 만들기'), h('small', {}, '사진만 고르면 제목·슬라이드쇼·편지 카드·음악까지 AI가 한 번에 만들어 줘요')), h('span', { class: 'btn primary' }, '시작하기')),
       h('div', { class: 'home-title' }, h('h1', {}, '새 동영상 만들기'), h('p', { class: 'muted' }, '화면 비율을 고르면 바로 편집을 시작해요. 나중에 바꿀 수도 있어요.')),
       ratios,
       loggedIn() ? null : h('div', { class: 'notice' }, icon('cloud', 20), h('div', {}, h('b', {}, '여러 기기에서 이어서 편집하려면 로그인하세요.'), h('span', { class: 'muted' }, ' 로그인하지 않아도 모든 기능을 쓸 수 있어요.')),
@@ -143,6 +145,7 @@ async function openProject(id) {
   for (const c of p.clips) if (c.kind === 'text') ensureFont(c.text.font);
   restoreGenerated().catch(e => console.warn(e));
   setTimeout(() => { fitZoom(); seek(0); }, 50);
+  if (sessionStorage.getItem('cfExport')) { sessionStorage.removeItem('cfExport'); setTimeout(() => { toast('영상이 만들어졌어요! 마음에 들면 바로 저장하세요.', 5000); openExport(); }, 900); }
 }
 
 // ---------- 편집 화면 ----------
@@ -269,6 +272,7 @@ addEventListener('keydown', e => {
 // ---------- 라우팅 ----------
 function route() {
   const m = location.hash.match(/^#\/edit\/(.+)$/);
+  if (location.hash === '#/graduation') { pause(); disposeAll(); clearListeners(); S.project = null; return showWizard(app); }
   if (location.hash === '#/privacy') return showDoc('privacy');
   if (location.hash === '#/terms') return showDoc('terms');
   if (m) openProject(m[1]); else showHome();
@@ -285,6 +289,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 // 개발 모드에서만: 자동 점검용 연결 고리
 if (import.meta.env.DEV) {
-  Promise.all([import('./store.js'), import('./actions.js'), import('./templates.js'), import('./stock.js'), import('./media.js'), import('./engine.js'), import('./fastexport.js'), import('./mixdown.js'), import('./subtitles.js'), import('mediabunny'), import('./captions.js')])
-    .then(([store, actions, templates, stock, media, engine, fastexport, mixdown, subtitles, mb, captions]) => { window.__cf = { store, actions, templates, stock, media, engine, fastexport, mixdown, subtitles, mb, captions }; });
+  Promise.all([import('./store.js'), import('./actions.js'), import('./templates.js'), import('./stock.js'), import('./media.js'), import('./engine.js'), import('./fastexport.js'), import('./mixdown.js'), import('./subtitles.js'), import('mediabunny'), import('./captions.js'), import('./wizard.js')])
+    .then(([store, actions, templates, stock, media, engine, fastexport, mixdown, subtitles, mb, captions, wizard]) => { window.__cf = { store, actions, templates, stock, media, engine, fastexport, mixdown, subtitles, mb, captions, wizard }; });
 }

@@ -1,6 +1,6 @@
 // 내보내기 화면: 빠른 방식(WebCodecs)이 기본, 지원하지 않는 브라우저에서만 실시간 방식으로 대체
 import { S, projDur, emit } from './store.js';
-import { audioCtx, recordStream, setTarget, seek, play, pause, mediaReady, renderFrame, drawNow, view } from './engine.js';
+import { audioCtx, recordStream, setTarget, seek, play, pause, mediaReady, renderFrame, drawNow, view, preloadAllImages } from './engine.js';
 import { h, modal, toast, download, fmtTime } from './ui.js';
 import { icon } from './icons.js';
 import { fastSupport, fastExport, exportAudio, canEncodeSize, sizeFor, estimateBytes } from './fastexport.js';
@@ -126,6 +126,8 @@ async function start(st, sup) {
 
   // 글꼴이 다 받아진 뒤에 시작 (안 그러면 첫 프레임 글자가 다른 글꼴로 나와요)
   await Promise.all([...new Set(P.clips.filter(c => c.kind === 'text').map(c => c.text.font))].map(f => ensureFont(f)));
+
+  await preloadAllImages();
 
   let cancelled = false;
   const bar = h('div', { class: 'pbar-fill' });

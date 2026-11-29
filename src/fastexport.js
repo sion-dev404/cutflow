@@ -3,7 +3,7 @@
 // - 소리는 타임라인 전체를 한 번에 섞어서 인코딩
 // - 파일 저장 위치를 고르면 디스크로 바로 흘려 써서 긴 4K 영상도 메모리 걱정 없음
 import { S, projDur, trackById, spanEnd } from './store.js';
-import { renderFrame, setFrameSource, flags, pause, seek } from './engine.js';
+import { renderFrame, setFrameSource, flags, pause, seek, preloadAllImages } from './engine.js';
 import { renderMix, hasAudio } from './mixdown.js';
 
 let mb = null;
@@ -108,6 +108,7 @@ export async function fastExport({ container = 'mp4', height = 1080, fps = 30, q
   }
 
   pause();
+  await preloadAllImages();
   const videos = await openVideos(W, H);
   const bad = [...videos.values()].filter(v => v.unsupported).map(v => v.name);
   if (bad.length) throw Object.assign(new Error(`이 브라우저에서 읽을 수 없는 영상이 있어요: ${[...new Set(bad)].join(', ')}\n(아이폰 HEVC 영상은 사파리나 최신 크롬에서 열어 보세요.)`), { unsupported: true });
