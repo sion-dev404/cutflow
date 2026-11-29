@@ -3,7 +3,7 @@ import { S, on, emit, db, clearListeners, newProject, RATIOS, resetHistory, save
 import { loadProjectMedia, importFiles } from './media.js';
 import { play, pause, toggle, seek, requestDraw, disposeAll, renderFrame, setMasterVolume } from './engine.js';
 import { initTimeline, fitZoom, render as renderTimeline } from './timeline.js';
-import { initLibrary, showTab, setCollapsed, LIB_TABS, FONTS, FONT_WEIGHTS } from './library.js';
+import { initLibrary, showTab, setCollapsed, LIB_TABS } from './library.js';
 import { icon, logo } from './icons.js';
 import { initInspector, ensureFont, openProps } from './inspector.js';
 import { initPreview, fit } from './preview.js';
@@ -20,9 +20,7 @@ setSaveHook(p => queuePush(p));
 const app = $('#app');
 
 // 글꼴 (구글 폰트)
-const fam = FONTS.map(([f]) => 'family=' + f.replace(/ /g, '+') + (FONT_WEIGHTS.includes(f) ? ':wght@400;800' : '')).join('&');
-document.head.append(h('link', { rel: 'stylesheet', href: 'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css' }));
-document.head.append(h('link', { rel: 'stylesheet', href: `https://fonts.googleapis.com/css2?${fam}&display=swap` }));
+// 글꼴은 쓸 때만 불러와요 (ensureFont)
 
 // ---------- 첫 화면 ----------
 function authChip() {

@@ -3,7 +3,12 @@ import { S, on, emit, commit } from './store.js';
 import { h, toast, fmtTime, confirmBox } from './ui.js';
 import { importFiles, deleteMedia, addBlob, canRecord, startRecording } from './media.js';
 import { addMediaClip, addElement } from './actions.js';
-import { SFX, BGM, makeSfx, makeBgm } from './sounds.js';
+import { SFX as SFX_OLD, BGM as BGM_OLD, makeSfx, makeBgm } from './sounds.js';
+import { SFX2, SFX2_CATS, BGM2, BGM2_CATS, makeBgm2 } from './sounds2.js';
+const SFX = [...SFX_OLD.map(s => ({ ...s, cat: '기본' })), ...SFX2];
+const BGM = [...BGM_OLD.map(b => ({ ...b, cat: '기본' })), ...BGM2];
+const makeBgmFor = (b, d = 30) => (b.cfg ? makeBgm2(b, d) : makeBgm(b, d));
+const aState = { bcat: '전체', scat: '전체', q: '' };
 import { FONT_STACK } from './engine.js';
 import { SHAPE_LIST, SHAPE_META, shapePath } from './shapes.js';
 import { icon } from './icons.js';
@@ -14,21 +19,7 @@ import { renderOverlayTab, renderBgTab, renderTransitionTab, addOverlay, applyTr
 import { OVERLAYS } from './procedural.js';
 import { ensureFont } from './inspector.js';
 
-export const FONTS = [
-  ['Noto Sans KR', '본고딕'], ['Nanum Gothic', '나눔고딕'], ['Gothic A1', '고딕 A1'], ['IBM Plex Sans KR', 'IBM 플렉스'], ['Black Han Sans', '검은고딕'],
-  ['Do Hyeon', '도현'], ['Jua', '주아'], ['Gowun Dodum', '고운돋움'], ['Gowun Batang', '고운바탕'], ['Nanum Myeongjo', '나눔명조'], ['Hahmlet', '함렛'],
-  ['Song Myung', '송명'], ['Nanum Pen Script', '나눔손글씨 펜'], ['Nanum Brush Script', '나눔손글씨 붓'], ['Gaegu', '개구'], ['Sunflower', '해바라기'],
-  ['Yeon Sung', '연성'], ['Gamja Flower', '감자꽃'], ['Hi Melody', '하이멜로디'], ['Dongle', '동글'], ['Gugi', '구기'], ['East Sea Dokdo', '동해 독도'],
-  ['Dokdo', '독도'], ['Stylish', '스타일리시'], ['Poor Story', '푸어스토리'], ['Cute Font', '귀여운 글꼴'], ['Kirang Haerang', '기랑해랑'], ['Single Day', '싱글데이'],
-  ['Black And White Picture', '흑백사진'], ['Bagel Fat One', '베이글'], ['Orbit', '오르빗'], ['Diphylleia', '디필레이아'], ['Gasoek One', '가석'], ['Moirai One', '모이라이'],
-  ['Nanum Gothic Coding', '나눔고딕 코딩'],
-  ['Montserrat', 'Montserrat'], ['Poppins', 'Poppins'], ['Inter', 'Inter'], ['Raleway', 'Raleway'], ['Oswald', 'Oswald'], ['Bebas Neue', 'Bebas Neue'],
-  ['Anton', 'Anton'], ['Archivo Black', 'Archivo Black'], ['Playfair Display', 'Playfair'], ['Abril Fatface', 'Abril Fatface'], ['Roboto Slab', 'Roboto Slab'],
-  ['Pacifico', 'Pacifico'], ['Lobster', 'Lobster'], ['Dancing Script', 'Dancing Script'], ['Caveat', 'Caveat'], ['Satisfy', 'Satisfy'], ['Permanent Marker', 'Permanent Marker'],
-  ['Righteous', 'Righteous'], ['Bungee', 'Bungee'], ['Bangers', 'Bangers'], ['Luckiest Guy', 'Luckiest Guy'], ['Shrikhand', 'Shrikhand'], ['Monoton', 'Monoton'],
-  ['Press Start 2P', 'Press Start 2P'], ['Rubik Mono One', 'Rubik Mono One'], ['Comfortaa', 'Comfortaa'],
-];
-export const FONT_WEIGHTS = ['Noto Sans KR', 'IBM Plex Sans KR', 'Montserrat', 'Playfair Display', 'Oswald', 'Gowun Dodum', 'Nanum Myeongjo', 'Orbit', 'Poppins', 'Inter', 'Raleway', 'Nanum Gothic', 'Gothic A1', 'Hahmlet'];
+export { FONTS, FONT_WEIGHTS } from './fonts.js';
 
 export const TEXT_PRESETS = [
   { name: '큰 제목', t: { content: '큰 제목', size: 150, font: 'Black Han Sans', bold: false }, animIn: 'pop' },
@@ -314,12 +305,24 @@ function tabAudio() {
   panel.append(seg('audio', [['basic', '기본 제공'], ['music', '음악 검색'], ['sfx', '효과음 검색']]));
   if (sub.audio === 'music') return renderStock(panel, 'music');
   if (sub.audio === 'sfx') return renderStock(panel, 'sfx');
-  const g2 = h('div', { class: 'audio-list' });
-  for (const b of BGM) g2.append(genRow('bgm', b, b.desc + ' · 30초', () => makeBgm(b, 30)));
-  const g = h('div', { class: 'audio-list' });
-  for (const s of SFX) g.append(genRow('sfx', s, '효과음', () => makeSfx(s)));
-  panel.append(section('배경 음악', g2), section('효과음', g),
+  const q = h('input', { class: 'inp search', type: 'search', placeholder: '이름 검색 (예: 피아노, 박수, 폭발)', value: aState.q, oninput: e => { aState.q = e.target.value; fill(); } });
+  panel.append(h('div', { class: 'search-row' }, icon('zoomIn', 18), q));
+  const chip = (cats, key) => h('div', { class: 'chips scroll' }, ['전체', ...cats].map(c => h('button', { class: 'chip' + (aState[key] === c ? ' on' : ''), onclick: () => { aState[key] = c; renderTab(); } }, c)));
+  const bList = h('div', { class: 'audio-list' }), sList = h('div', { class: 'audio-list' });
+  const bTitle = h('h4', {}), sTitle = h('h4', {});
+  panel.append(h('div', { class: 'lib-sec' }, bTitle, chip(['기본', ...BGM2_CATS], 'bcat'), bList), h('div', { class: 'lib-sec' }, sTitle, chip(['기본', ...SFX2_CATS], 'scat'), sList),
     h('p', { class: 'muted small' }, '기본 제공 소리는 이 앱이 직접 만들어 내는 거라 저작권 걱정이 없어요.'));
+  function fill() {
+    const ok = (x, cat) => (aState[cat] === '전체' || x.cat === aState[cat]) && (!aState.q || x.name.includes(aState.q) || (x.desc || '').includes(aState.q) || (x.cat || '').includes(aState.q));
+    bList.innerHTML = ''; sList.innerHTML = '';
+    const bs = BGM.filter(x => ok(x, 'bcat')), ss = SFX.filter(x => ok(x, 'scat'));
+    bTitle.textContent = `배경 음악 ${bs.length}곡`; sTitle.textContent = `효과음 ${ss.length}종`;
+    for (const x of bs) bList.append(genRow('bgm', x, (x.desc || x.cat) + ' · 30초', () => makeBgmFor(x, 30)));
+    for (const x of ss) sList.append(genRow('sfx', x, x.cat, () => makeSfx(x)));
+    if (!bs.length) bList.append(h('p', { class: 'muted small' }, '찾는 음악이 없어요.'));
+    if (!ss.length) sList.append(h('p', { class: 'muted small' }, '찾는 효과음이 없어요.'));
+  }
+  fill();
 }
 function genRow(kind, item, desc, make) {
   const key = kind + ':' + item.id;
@@ -348,7 +351,7 @@ export async function restoreGenerated() {
     const list = info.kind === 'bgm' ? BGM : info.kind === 'sfx' ? SFX : null;
     const item = list?.find(x => x.name === info.name);
     if (!item) continue;
-    const blob = info.kind === 'bgm' ? await makeBgm(item, Math.round(info.duration) || 30) : await makeSfx(item);
+    const blob = info.kind === 'bgm' ? await makeBgmFor(item, Math.round(info.duration) || 30) : await makeSfx(item);
     await addBlob(blob, item.name, 'audio', { kind: info.kind, id });
   }
 }

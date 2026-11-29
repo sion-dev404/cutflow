@@ -48,7 +48,35 @@ const strip = s => String(s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').
 // ---------- 제공처 ----------
 const canVP9 = !!document.createElement('video').canPlayType?.('video/webm; codecs="vp9"');
 export const providers = {
+  // 위키미디어 + NASA 영상을 함께 보여줌
   async video(q, page) {
+    const rs = await Promise.allSettled([providers.wcVideo(q, page), providers.nasaVideo(q, page)]);
+    const ok = rs.filter(r => r.status === 'fulfilled').map(r => r.value);
+    if (!ok.length) throw rs[0].reason;
+    const a = ok[0]?.items || [], b = ok[1]?.items || [], items = [];
+    for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) items.push(a[i]); if (b[i]) items.push(b[i]); }
+    return { items, more: ok.some(x => x.more) };
+  },
+  async nasaVideo(q, page) {
+    const j = await getJSON('https://images-api.nasa.gov/search?media_type=video&page_size=16&page=' + (page + 1) + '&q=' + encodeURIComponent(q));
+    const items = (j.collection?.items || []).map(it => {
+      const d = it.data?.[0]; if (!d) return null;
+      const coll = String(it.href || '').replace('http://', 'https://');
+      return {
+        id: 'nasa:' + d.nasa_id, type: 'video', name: d.title || 'NASA 영상', url: null, poster: it.links?.[0]?.href?.replace('http://', 'https://'), duration: 0, w: 1280, h: 720,
+        resolve: async () => {
+          const files = await getJSON(encodeURI(coll));
+          const pick = suf => files.find(f => new RegExp(suf + '\\.mp4$').test(f));
+          const f = pick('~medium') || pick('~mobile') || pick('~small') || pick('~large') || files.find(f => /\.mp4$/.test(f));
+          if (!f) throw new Error('이 영상 파일을 찾지 못했어요.');
+          return encodeURI(f.replace('http://', 'https://'));
+        },
+        credit: { title: d.title, author: d.center ? 'NASA ' + d.center : 'NASA', license: 'NASA 공개 자료', url: 'https://images.nasa.gov/details/' + d.nasa_id, source: 'NASA Image and Video Library' },
+      };
+    }).filter(Boolean);
+    return { items, more: items.length >= 16 };
+  },
+  async wcVideo(q, page) {
     const offset = page * 24;
     const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search'
       + '&gsrsearch=' + encodeURIComponent('filetype:video ' + q) + '&gsrnamespace=6&gsrlimit=24&gsroffset=' + offset
@@ -227,7 +255,7 @@ function placeholder(kind) {
 }
 function credits(kind) {
   return {
-    video: '동영상 제공: Wikimedia Commons (자유 라이선스). 쓸 때 출처 표시가 필요한 자료가 있어요 — 내보내기 화면에서 출처 목록을 복사할 수 있어요.',
+    video: '동영상 제공: Wikimedia Commons(자유 라이선스)와 NASA(공개 자료). 출처 표시가 필요한 자료가 있어요 — 내보내기 화면에서 출처 목록을 복사할 수 있어요.',
     photo: '사진 제공: Openverse. 상업적 이용·편집이 가능한 CC0·CC BY·CC BY-SA 자료만 보여요.',
     music: '음악 제공: Openverse (Jamendo, Freesound 등). 상업적 이용·편집이 가능한 자료만 보여요.',
     sfx: '효과음 제공: Openverse (Freesound 등). 상업적 이용·편집이 가능한 자료만 보여요.',
@@ -262,12 +290,27 @@ function card(kind, it) {
   return el;
 }
 
+// 원격 영상·소리의 길이와 크기를 메타데이터만 받아서 확인
+function probeRemote(url, type) {
+  return new Promise(res => {
+    const el = document.createElement(type === 'audio' ? 'audio' : 'video'); el.preload = 'metadata'; el.crossOrigin = 'anonymous'; el.muted = true;
+    const done = v => { el.removeAttribute('src'); el.load?.(); res(v); };
+    el.onloadedmetadata = () => done({ duration: isFinite(el.duration) ? el.duration : 0, w: el.videoWidth || 0, h: el.videoHeight || 0 });
+    el.onerror = () => done(null); setTimeout(() => done(null), 9000); el.src = url;
+  });
+}
 async function addStock(it) {
-  const exist = [...S.media.values()].find(m => m.remote === it.url);
-  let m = exist;
+  let m = [...S.media.values()].find(x => x.remote && x.name === it.name && (!it.url || x.remote === it.url));
   if (!m) {
+    toast('불러오는 중…', 1500);
+    try { if (!it.url && it.resolve) it.url = await it.resolve(); } catch (e) { toast(e.message || '자료를 불러오지 못했어요.'); return; }
     if (it.type === 'image' && (!it.w || !it.h)) {
       try { const i = new Image(); i.crossOrigin = 'anonymous'; i.src = it.url; await i.decode(); it.w = i.naturalWidth; it.h = i.naturalHeight; } catch { toast('이 사진을 불러오지 못했어요.'); return; }
+    }
+    if ((it.type === 'video' || it.type === 'audio') && !it.duration) {
+      const p = await probeRemote(it.url, it.type);
+      if (!p) { toast('이 자료는 브라우저에서 재생할 수 없어요. 다른 자료를 골라 보세요.'); return; }
+      it.duration = p.duration || 10; it.w = p.w || it.w; it.h = p.h || it.h;
     }
     m = addRemote({ name: it.name, type: it.type, url: it.url, poster: it.poster, duration: it.duration, w: it.w, h: it.h, credit: it.credit });
   }

@@ -525,3 +525,14 @@ p.t-center { margin: 2px 0; }
 .pal-all.on { background: var(--acc-w); border-color: var(--acc); color: var(--acc); font-weight: 600; }
 .preset-card .pv canvas { width: 100%; height: 100%; display: block; }
 .preset-card .pv { height: auto; aspect-ratio: 220 / 86; padding: 0; }
+
+.font-btn { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r); padding: 6px 10px; min-height: 34px; text-align: left; }
+.font-btn:hover { border-color: var(--acc-line); }
+.font-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.font-picker .inp { margin-bottom: 8px; }
+.font-list { max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.font-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 10px; border: 1px solid transparent; background: transparent; border-radius: var(--r); text-align: left; }
+.font-row:hover { background: var(--hover); }
+.font-row.on { background: var(--acc-w); border-color: var(--acc-line); }
+.font-sample { font-size: 24px; line-height: 1.3; }
+.font-row small { color: var(--mut); font-size: 11.5px; }

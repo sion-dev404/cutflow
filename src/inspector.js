@@ -6,9 +6,10 @@ import { iconData, loadIcons } from './iconify.js';
 import { ANIM_LIST, LOOP_LIST, KB_LIST, TRANSITIONS, TEXT_ANIM_LIST } from './motion.js';
 import { OVERLAYS, BACKGROUNDS, PROC_BY_ID } from './procedural.js';
 import { icon } from './icons.js';
-import { h, clamp, fmtTime } from './ui.js';
+import { h, clamp, fmtTime, modal } from './ui.js';
 import { splitSel, duplicateSel, deleteSel, detachAudio, moveLayer } from './actions.js';
-import { FONTS, SHAPES } from './library.js';
+import { SHAPES } from './library.js';
+import { FONT_LIST, FONT_CATS, loadFontCss } from './fonts.js';
 import { FONT_STACK } from './engine.js';
 
 let root, railEl;
@@ -212,13 +213,13 @@ function textSection(c) {
   const ta = h('textarea', { class: 'inp ta', rows: 3, value: T.content });
   ta.addEventListener('input', () => { T.content = ta.value; live(); });
   ta.addEventListener('change', () => { done(); emit('change'); });
-  const fontSel = h('select', { class: 'sel' }, FONTS.map(([f, n]) => h('option', { value: f, selected: T.font === f, style: { fontFamily: FONT_STACK(f) } }, n)));
-  fontSel.addEventListener('change', async () => { T.font = fontSel.value; await ensureFont(T.font); live(); done(); });
+  const fontBtn = h('button', { class: 'font-btn', onclick: () => openFontPicker(T.font, async f => { T.font = f; await ensureFont(f); live(); done(); render(); }) }, h('span', {}, FONT_LIST.find(x => x.family === T.font)?.label || T.font), icon('chevron', 16));
+  ensureFont(T.font).then(() => { fontBtn.firstChild.style.fontFamily = FONT_STACK(T.font); });
   const style = (k, label) => h('button', { class: 'chip' + (T[k] ? ' on' : ''), onclick: e => { T[k] = !T[k]; e.currentTarget.classList.toggle('on', T[k]); live(); done(); } }, label);
   const align = h('div', { class: 'chips' }, [['left', '왼쪽'], ['center', '가운데'], ['right', '오른쪽']].map(([v, t]) =>
     h('button', { class: 'chip' + (T.align === v ? ' on' : ''), onclick: e => { T.align = v; e.currentTarget.parentNode.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === e.currentTarget)); live(); done(); } }, t)));
   return h('div', {},
-    sec('텍스트', true, ta, row('글꼴', fontSel), h('div', { class: 'chips' }, style('bold', '굵게'), style('italic', '기울임'), style('upper', '대문자')), align,
+    sec('텍스트', true, ta, row('글꼴', fontBtn), h('div', { class: 'chips' }, style('bold', '굵게'), style('italic', '기울임'), style('upper', '대문자')), align,
       range('크기', T, 'size', { min: 10, max: 500 }), color('글자 색', T, 'color'),
       range('자간', T, 'spacing', { min: -10, max: 80 }), range('줄 간격', T, 'lineH', { min: 0.8, max: 3, step: 0.05 })),
     sec('글자 효과', false,
@@ -375,8 +376,32 @@ function projectPanel() {
 
 const fontPromises = new Map();
 export function ensureFont(f) {
+  if (!f) return Promise.resolve();
   if (!fontPromises.has(f)) {
-    fontPromises.set(f, (async () => { try { await document.fonts.load(`400 40px "${f}"`, '가A'); await document.fonts.load(`800 40px "${f}"`, '가A'); } catch {} requestDraw(); })());
+    fontPromises.set(f, (async () => { await loadFontCss(f); try { await document.fonts.load(`400 40px "${f}"`, '가A'); await document.fonts.load(`800 40px "${f}"`, '가A'); } catch {} requestDraw(); })());
   }
   return fontPromises.get(f);
+}
+
+// 글꼴 선택창: 검색 + 분류, 보이는 글꼴만 불러와서 그 글꼴로 미리 보여줌
+function openFontPicker(current, pick) {
+  let cat = '전체', q = '';
+  const list = h('div', { class: 'font-list' });
+  const search = h('input', { class: 'inp', type: 'search', placeholder: '글꼴 검색 (예: 고딕, 손글씨, bold)', oninput: e => { q = e.target.value.toLowerCase(); draw(); } });
+  const chipsEl = h('div', { class: 'chips scroll' });
+  let io = null;
+  const close = modal({ title: `글꼴 ${FONT_LIST.length}종`, wide: true, body: h('div', { class: 'font-picker' }, search, chipsEl, list), actions: [{ label: '닫기' }] });
+  function drawChips() {
+    chipsEl.innerHTML = '';
+    for (const c of ['전체', ...FONT_CATS]) chipsEl.append(h('button', { class: 'chip' + (cat === c ? ' on' : ''), onclick: () => { cat = c; drawChips(); draw(); } }, c));
+  }
+  function draw() {
+    io?.disconnect(); list.innerHTML = '';
+    io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); const f = e.target.dataset.family; ensureFont(f).then(() => { e.target.style.fontFamily = FONT_STACK(f); }); } }, { root: list, rootMargin: '120px' });
+    for (const f of FONT_LIST.filter(x => (cat === '전체' || x.cat === cat) && (!q || x.family.toLowerCase().includes(q) || x.label.toLowerCase().includes(q) || x.cat.includes(q)))) {
+      const row = h('button', { class: 'font-row' + (current === f.family ? ' on' : ''), 'data-family': f.family, onclick: () => { pick(f.family); close(); } }, h('span', { class: 'font-sample' }, '가나다라 ABC abc 123'), h('small', {}, f.label + (f.label !== f.family ? ' · ' + f.family : '') + ' · ' + f.cat));
+      list.append(row); io.observe(row);
+    }
+  }
+  drawChips(); draw(); setTimeout(() => search.focus(), 50);
 }

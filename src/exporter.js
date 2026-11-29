@@ -5,6 +5,7 @@ import { h, modal, toast, download, fmtTime } from './ui.js';
 import { icon } from './icons.js';
 import { fastSupport, fastExport, exportAudio, canEncodeSize, sizeFor, estimateBytes } from './fastexport.js';
 import { captionItems } from './captions.js';
+import { ensureFont } from './inspector.js';
 import { subtitlesToSrt } from './subtitles.js';
 
 // 인터넷 자료를 썼다면 출처 목록 (영상 설명란에 붙여 넣기 좋게)
@@ -122,6 +123,9 @@ async function start(st, sup) {
       writable = await handle.createWritable();
     } catch (e) { if (e?.name === 'AbortError') return; writable = null; }
   }
+
+  // 글꼴이 다 받아진 뒤에 시작 (안 그러면 첫 프레임 글자가 다른 글꼴로 나와요)
+  await Promise.all([...new Set(P.clips.filter(c => c.kind === 'text').map(c => c.text.font))].map(f => ensureFont(f)));
 
   let cancelled = false;
   const bar = h('div', { class: 'pbar-fill' });

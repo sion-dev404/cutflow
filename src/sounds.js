@@ -184,7 +184,7 @@ export function wavBlob(buf) {
   return new Blob([ab], { type: 'audio/wav' });
 }
 
-async function renderOffline(dur, build) {
+export async function renderOffline(dur, build) {
   const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const oc = new AC(2, Math.ceil(SR * dur), SR);
   const comp = oc.createDynamicsCompressor(); comp.connect(oc.destination);
@@ -199,3 +199,5 @@ async function renderOffline(dur, build) {
 
 export const makeSfx = s => renderOffline(s.dur, (oc, o) => s.build(oc, o));
 export const makeBgm = (b, dur = 30) => renderOffline(dur, (oc, o) => song(oc, o, b.id, dur));
+
+export const prim = { tone, burst, kick, snare, hat, pad, mtof, rng };

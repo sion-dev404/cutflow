@@ -53,6 +53,7 @@ export function privacyDoc() {
         ['Google Fonts', 'Google LLC (미국)', '글꼴'],
         ['jsDelivr', 'Prospect One (폴란드) 등', '화면 글꼴(Pretendard)'],
         ['Wikimedia Commons', 'Wikimedia Foundation (미국)', '동영상'],
+        ['NASA Image and Video Library', '미국 항공우주국(NASA)', '동영상'],
         ['Openverse', 'WordPress.org / Automattic (미국)', '사진·음악·효과음 검색, 사진 전달'],
         ['Flickr, Freesound, Jamendo 등', '각 원본 사이트', '사진·소리 원본 파일'],
         ['Iconify', 'Iconify OÜ (에스토니아)', '스티커·아이콘'],
