@@ -92,8 +92,8 @@ export async function openExport() {
       h('div', { class: 'summary' },
         h('div', {}, icon('info', 15), ` ${sizeFor(st.height).join('×')} · ${st.fps}fps · 길이 ${fmtTime(dur)}`),
         h('div', {}, '예상 용량 약 ' + fmtBytes(estimateBytes({ height: st.height, fps: st.fps, quality: st.quality, audio: st.audio, dur }))),
-        h('div', { class: sup ? 'ok' : 'warn' }, sup ? '빠른 방식: 영상 길이보다 훨씬 빨리 만들어요' : '이 브라우저는 빠른 방식을 지원하지 않아 영상 길이만큼 걸려요')),
-      creditsBox());
+        h('div', { class: fastContainer(sup, st.container) ? 'ok' : 'warn' }, !fastContainer(sup, st.container) ? '이 기기는 빠른 방식을 지원하지 않아 영상 길이만큼 걸려요' : fastContainer(sup, st.container) !== st.container ? `빠른 방식: 이 기기는 ${st.container.toUpperCase()}을 못 만들어 ${fastContainer(sup, st.container).toUpperCase()}로 저장돼요` : '빠른 방식: 영상 길이보다 훨씬 빨리 만들어요')),
+      creditsBox() || '');
   };
   draw(); probe();
   modal({
@@ -107,6 +107,12 @@ function snapshot() {
   const cv = document.createElement('canvas'); cv.width = P.w; cv.height = P.h;
   renderFrame(cv.getContext('2d'), cv.width, cv.height, S.time);
   cv.toBlob(b => download(b, `${P.name}-${fmtTime(S.time).replace(/[:.]/g, '-')}.png`), 'image/png');
+}
+
+function fastContainer(sup, want) {
+  if (!sup) return null;
+  if (sup[want]) return want;
+  return sup.mp4 ? 'mp4' : sup.webm ? 'webm' : null;
 }
 
 async function start(st, sup) {
@@ -133,7 +139,7 @@ async function start(st, sup) {
   const bar = h('div', { class: 'pbar-fill' });
   const phase = h('div', { class: 'prog-phase' }, '준비 중…');
   const stats = h('div', { class: 'muted small' });
-  const close = modal({ title: '내보내는 중', body: h('div', {}, h('div', { class: 'pbar' }, bar), phase, stats, h('p', { class: 'muted small' }, sup || st.mode === 'audio' ? '이 창을 닫지 마세요. 다른 탭을 봐도 계속 진행돼요.' : '다른 탭으로 넘어가면 녹화가 멈출 수 있어요.')),
+  const close = modal({ title: '내보내는 중', body: h('div', {}, h('div', { class: 'pbar' }, bar), phase, stats, h('p', { class: 'muted small' }, fastContainer(sup, st.container) || st.mode === 'audio' ? '이 창을 닫지 마세요. 다른 탭을 봐도 계속 진행돼요.' : '다른 탭으로 넘어가면 녹화가 멈출 수 있어요.')),
     actions: [{ label: '취소', onClick: () => { cancelled = true; } }] });
   const onProgress = x => {
     bar.style.width = `${Math.round((x.p || 0) * 100)}%`;
@@ -147,7 +153,10 @@ async function start(st, sup) {
       close(); finish(out.blob, `${name}.${st.aformat}`, 'audio', null);
       return;
     }
-    if (sup && sup[st.container]) {
+    // 고른 형식을 이 기기가 못 만들면, 만들 수 있는 다른 형식으로라도 빠른 방식을 씀
+    const cont = fastContainer(sup, st.container);
+    if (cont) {
+      if (cont !== st.container) { toast(`이 기기는 ${st.container.toUpperCase()}을 빠르게 만들 수 없어 ${cont.toUpperCase()}로 저장해요`); st = { ...st, container: cont }; }
       const out = await fastExport({ container: st.container, height: st.height, fps: st.fps, quality: st.quality, audio: st.audio, writable, hideCaptions: st.hideCaps, onProgress, isCancelled: () => cancelled });
       close();
       if (out.saved) { toast(`저장했어요 · ${fmtBytes(out.size)} · ${out.seconds.toFixed(1)}초 걸렸어요`); if (st.srt) saveSrt(name); emit('exported'); return; }
