@@ -10,11 +10,11 @@ import { ensureFont } from './inspector.js';
 
 const now = new Date();
 export const W = {
-  step: 0, school: '', grade: '6학년 ○반', year: now.getMonth() >= 2 ? now.getFullYear() + 1 : now.getFullYear(),
+  step: 0, school: '', grade: '', year: now.getMonth() >= 2 ? now.getFullYear() + 1 : now.getFullYear(),
   ratio: '16:9', pal: 0, items: [], tone: '따뜻하게',
   title: '졸업을 축하합니다', subtitle: '',
-  teacher: '선생님, 6년 동안 가르쳐 주셔서 감사합니다. 선생님 덕분에 즐겁게 많이 배웠어요.',
-  friends: '친구들아, 함께해서 행복했어. 중학교에서도 우리 계속 응원하자!',
+  teacher: '선생님, 그동안 가르쳐 주셔서 감사합니다. 선생님 덕분에 즐겁게 많이 배웠어요.',
+  friends: '친구들아, 함께해서 행복했어. 앞으로도 우리 계속 응원하자!',
   ending: '졸업을 진심으로 축하합니다', useTeacher: true, useFriends: true,
   music: 'gradmarch', per: 4, trans: 'soft', kb: true, openExport: true, busy: false,
 };
@@ -54,7 +54,7 @@ export function showWizard(app) {
   function stepSchool() {
     return h('div', { class: 'wz-card' },
       h('h2', {}, '우리 학교를 알려 주세요'), h('p', { class: 'muted' }, '영상 제목 화면과 마지막 화면에 들어가요. 모르면 비워 둬도 돼요.'),
-      field('학교 이름', inp('school', '예: 햇살초등학교')), field('학년·반', inp('grade', '예: 6학년 3반')),
+      field('학교 이름 (유치원·초·중·고·대학 모두 가능)', inp('school', '예: 햇살초등학교, 한빛중학교, 푸른고등학교')), field('학년·반 (선택, 비워 둬도 돼요)', inp('grade', '예: 6학년 3반')),
       field('졸업 연도', h('input', { class: 'inp', type: 'number', value: W.year, oninput: e => { W.year = +e.target.value; } })),
       field('화면 모양', chipSet([['16:9', '가로 (TV·유튜브)'], ['9:16', '세로 (휴대폰·단톡방)'], ['1:1', '정사각 (인스타)']], W.ratio, v => (W.ratio = v))),
       h('div', { class: 'wz-field' }, h('span', { class: 'wz-lbl' }, '색 분위기'), h('div', { class: 'pal-row big' }, PALETTES.map((p, i) => h('button', { class: 'pal-dot' + (W.pal === i ? ' on' : ''), title: p.n, style: { background: `linear-gradient(135deg, ${p.bg1}, ${p.bg2})`, borderColor: p.acc }, onclick: () => { W.pal = i; draw(); } })))));
@@ -102,7 +102,7 @@ export function showWizard(app) {
     return h('div', { class: 'wz-card' }, h('h2', {}, '영상에 들어갈 글'), h('p', { class: 'muted' }, '직접 쓰거나, AI에게 맡길 수 있어요. 아이 이름은 AI에게 보내지 않아요.'),
       h('div', { class: 'wz-ai' }, h('div', {}, h('b', {}, 'AI가 대신 써 줄까요?'), h('p', { class: 'muted small' }, '제목, 선생님 편지, 친구들에게 한마디, 사진 설명 문구를 한 번에 써 줘요.')),
         chipSet([['따뜻하게', '따뜻하게'], ['감동적으로', '감동적으로'], ['웃기게', '재미있게'], ['깔끔하게', '깔끔하게']], W.tone, v => (W.tone = v)), ai, status),
-      field('영상 제목', inp('title', '졸업을 축하합니다')), field('부제목', inp('subtitle', W.school ? `${W.school} ${W.grade}` : '예: 햇살초등학교 6학년 3반')),
+      field('영상 제목', inp('title', '졸업을 축하합니다')), field('부제목', inp('subtitle', W.school ? `${W.school} ${W.grade}` : '예: 한빛중학교 3학년 2반')),
       h('label', { class: 'row chk' }, h('input', { type: 'checkbox', checked: W.useTeacher, onchange: e => { W.useTeacher = e.target.checked; } }), h('span', {}, '선생님께 드리는 글 카드 넣기')), field('선생님께', area('teacher')),
       h('label', { class: 'row chk' }, h('input', { type: 'checkbox', checked: W.useFriends, onchange: e => { W.useFriends = e.target.checked; } }), h('span', {}, '친구들에게 한마디 카드 넣기')), field('친구들에게', area('friends', 2)),
       field('마지막 문구', inp('ending', '졸업을 진심으로 축하합니다')),

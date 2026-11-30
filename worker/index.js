@@ -176,15 +176,15 @@ async function aiGraduation(req, env, me) {
   if (!env.AI) throw new HttpError(503, 'AI 기능이 아직 연결되지 않았어요.');
   const b = await body(req, 4000);
   const clean = (v, n) => String(v || '').replace(/[\r\n<>{}\`]/g, ' ').trim().slice(0, n);
-  const school = clean(b.school, 40) || '우리 초등학교', grade = clean(b.grade, 30) || '6학년';
+  const school = clean(b.school, 40) || '우리 학교', grade = clean(b.grade, 30);
   const tone = ['따뜻하게', '웃기게', '감동적으로', '깔끔하게'].includes(b.tone) ? b.tone : '따뜻하게';
   const count = Math.max(0, Math.min(60, Math.floor(+b.count || 0)));
   const day = 't:' + new Date().toISOString().slice(0, 10);
   let used = 0, quotaOk = true;
   try { used = (await env.DB.prepare('SELECT seconds FROM ai_usage WHERE user_id = ? AND day = ?').bind(me.id, day).first('seconds')) || 0; } catch { quotaOk = false; }
   if (quotaOk && used >= DAILY_AI_TEXT) throw new HttpError(429, '오늘 AI 문구를 쓸 수 있는 횟수(30번)를 모두 썼어요. 내일 다시 해 주세요.');
-  const sys = '너는 한국 초등학교 졸업 축하 영상에 들어갈 문구를 쓰는 작가야. 아이들과 학부모가 볼 영상이므로 따뜻하고 예의 바르며 쉬운 말을 써. 반드시 JSON 객체 하나만 출력하고 다른 글은 쓰지 마.';
-  const user = '학교: ' + school + '\n학년·반: ' + grade + '\n분위기: ' + tone + '\n사진 수: ' + count + '\n\n다음 키를 가진 JSON만 출력해.\n'
+  const sys = '너는 한국의 학교 졸업 축하 영상에 들어갈 문구를 쓰는 작가야. 유치원, 초등학교, 중학교, 고등학교, 대학교 어디든 될 수 있으니 학교 이름과 학년에서 학교급을 짐작해서 그 나이에 맞는 말투로 써. 유치원·초등학생은 쉽고 귀여운 말, 중·고등학생은 담백하고 진솔하게, 대학생과 성인은 차분하고 품위 있게. 어느 경우든 따뜻하고 예의 바르게 써. 학교급을 알 수 없으면 특정 학교급이나 "6년" 같은 기간을 단정하지 마. 반드시 JSON 객체 하나만 출력하고 다른 글은 쓰지 마.';
+  const user = '학교: ' + school + '\n학년·반: ' + (grade || '(적지 않음)') + '\n분위기: ' + tone + '\n사진 수: ' + count + '\n\n다음 키를 가진 JSON만 출력해.\n'
     + '{"title": "영상 제목, 14자 이내", "subtitle": "부제목, 28자 이내", "teacher": "선생님께 드리는 글 2~3문장, 120자 이내", "friends": "친구들에게 건네는 말 2문장, 100자 이내", "ending": "마지막 한 줄, 22자 이내", "captions": [사진마다 어울리는 짧은 한 줄 ' + count + '개, 각 14자 이내, 서로 다르게]}\n'
     + '실제 사람 이름은 쓰지 말고 우리, 친구들, 선생님처럼 표현해. 따옴표 안에 줄바꿈을 넣지 마.';
   let text = '', lastErr = null;
@@ -202,12 +202,12 @@ async function aiGraduation(req, env, me) {
   if (!j) { console.error('ai parse fail', lastErr && lastErr.message, text.slice(0, 200)); throw new HttpError(502, 'AI가 문구를 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.'); }
   const str = (v, n, d) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : d);
   let caps = Array.isArray(j.captions) ? j.captions.map(x => str(x, 24, '')).filter(Boolean) : [];
-  const fallback = ['함께한 소중한 순간', '웃음이 가득했던 날', '우리의 6년', '잊지 못할 추억', '모두 힘내자!', '고마워, 친구들'];
+  const fallback = ['함께한 소중한 순간', '웃음이 가득했던 날', '우리가 함께한 시간', '잊지 못할 추억', '모두 힘내자!', '고마워, 친구들'];
   while (caps.length < count) caps.push(fallback[caps.length % fallback.length]);
   if (quotaOk) { try { await env.DB.prepare('INSERT INTO ai_usage (user_id, day, seconds) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET seconds = seconds + 1').bind(me.id, day).run(); } catch {} }
   return json(req, {
-    title: str(j.title, 24, '졸업을 축하합니다'), subtitle: str(j.subtitle, 40, school + ' ' + grade),
-    teacher: str(j.teacher, 220, '선생님, 6년 동안 가르쳐 주셔서 감사합니다.'), friends: str(j.friends, 180, '친구들아, 함께해서 행복했어. 중학교에서도 응원할게!'),
+    title: str(j.title, 24, '졸업을 축하합니다'), subtitle: str(j.subtitle, 40, (school + ' ' + grade).trim()),
+    teacher: str(j.teacher, 220, '선생님, 그동안 가르쳐 주셔서 감사합니다.'), friends: str(j.friends, 180, '친구들아, 함께해서 행복했어. 앞으로도 서로 응원하자!'),
     ending: str(j.ending, 32, '졸업을 진심으로 축하합니다'), captions: caps.slice(0, count),
   });
 }
